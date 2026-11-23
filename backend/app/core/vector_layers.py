@@ -8,6 +8,8 @@ from shapely.geometry import box
 
 from .symbols import SymbolLibrary, plot_symbol
 from .exporter import _oom_isom_code
+from .sprint_osm import (SPRINT_MAX_SCALE, build_sprint_layers,
+                         sprint_building_mask, sprint_canopy_mask)
 
 
 def _get_col(df, col):
@@ -223,6 +225,40 @@ def add_vector_layers(
     def zab_in(*keys):
         return any(zab(k) is not None for k in keys)
 
+    # Sprint (ISSprOM, do 1:5000): z OSM se skládá skutečný půdorys —
+    # zpevněné plochy ze šířek silnic a chodníků, ploty, 520 apod. (sprint_osm.py).
+    # Pro tyhle symboly má ve sprintu OSM přednost před ZABAGED (ISOM vrstvy
+    # od uživatele mají přednost pořád). Když sestavení selže, kreslí se
+    # postaru (lesní logika), sprint = None.
+    sprint = None
+    if scale is not None and scale <= SPRINT_MAX_SCALE and gdf is not None and not gdf.empty:
+        try:
+            sprint = build_sprint_layers(gdf)
+        except Exception as e:
+            print(f"[vector_layers] Sprintové OSM vrstvy selhaly, kreslím postaru: {e}")
+            sprint = None
+
+    def spr(key):
+        if sprint is None:
+            return None
+        g = sprint.get(key)
+        return g if g is not None and not g.empty else None
+
+    def _cut_passages(bgdf):
+        """Ve sprintu vyřízne z budov průchody/průjezdy (kreslí se jako 522).
+        Mimo sprint vrací vstup beze změny."""
+        pas = spr("passage")
+        if pas is None or bgdf is None or bgdf.empty:
+            return bgdf
+        try:
+            cut = bgdf.geometry.difference(pas.geometry.union_all())
+            res = gpd.GeoDataFrame(geometry=cut, crs=bgdf.crs).explode(index_parts=False)
+            res = res[~res.geometry.is_empty & (res.geometry.geom_type == "Polygon")]
+            return res.reset_index(drop=True)
+        except Exception as e:
+            print(f"[vector_layers] Průchody budovou: {e}")
+            return bgdf
+
     # ----------------------------------------------------------------
     # TERRAIN
     # ----------------------------------------------------------------
@@ -327,6 +363,8 @@ def add_vector_layers(
             pm("sym213", 15, None, cgdf, to_mask=False)
         else:
             pm("sym213", 15, c("natural").isin(["sand", "dune"]), gdf_polys)
+            # sprint: písková hřiště a pískoviště (surface=sand)
+            pm("sym213", 15, None, spr("sand"), to_mask=False)
 
         # 215 - Příkop
         cgdf = isom("215")
@@ -356,6 +394,9 @@ def add_vector_layers(
                c("water").isin(["lake", "river", "basin", "bay", "reservoir"]) |
                (c("landuse") == "basin") | (c("leisure") == "swimming_pool") | (c("place") == "sea"),
                gdf_polys)
+        if cgdf is None:
+            # sprint: fontány zakreslené jako plocha = nepřekonatelná voda
+            pm("sym301", 52, None, spr("water"), to_mask=False)
 
         # 302 - Mělká voda
         cgdf = isom("302")
@@ -453,10 +494,11 @@ def add_vector_layers(
         if cgdf is not None:
             pm("sym311", 52, None, cgdf, to_mask=False)
         else:
+            # ve sprintu jen body — plošné fontány jsou už 301 (viz výše)
             pm("sym311", 52,
                (c("man_made") == "water_well") | (c("amenity") == "fountain") |
                (c("natural") == "geyser"),
-               gdf_centroids)
+               gdf_pts if sprint is not None else gdf_centroids)
 
         # 312 - Pramen
         cgdf = isom("312")
@@ -482,6 +524,9 @@ def add_vector_layers(
         cgdf = isom("401")
         if cgdf is not None:
             pm("sym401", 1.0, None, cgdf, to_mask=False)
+        elif sprint is not None:
+            # tráva, parky, veřejné zahrady, travnatá hřiště, nezpevněná parkoviště
+            pm("sym401", 1.0, None, spr("open"), to_mask=False)
         elif zab("TrvalyTravniPorost") is not None:
             pm("sym401", 1.0, None, zab("TrvalyTravniPorost"), to_mask=False)
         else:
@@ -494,6 +539,8 @@ def add_vector_layers(
         cgdf = isom("402")
         if cgdf is not None:
             pm("sym402", 1.0, None, cgdf, to_mask=False)
+        elif sprint is not None:
+            pass  # ve sprintu je park 401, stromy dodá LiDAR (405) a 417
         elif zab("OkrasnaZahradaPark") is not None:
             pm("sym402", 1.0, None, zab("OkrasnaZahradaPark"), to_mask=False)
         else:
@@ -504,6 +551,19 @@ def add_vector_layers(
             cgdf = isom(code)
             if cgdf is not None:
                 pm(sym, 1.0, None, cgdf, to_mask=False)
+
+        # sprint: vřesoviště/brownfieldy 403, les 405 (bílá přes park), křoviny 408,
+        # živé ploty 410 — pod vegetací z LiDARu (1.0–1.5), ta má přednost
+        if sprint is not None:
+            for code, sym, key, zo in [("403", "sym403", "rough_open", 1.01),
+                                       ("405", "sym405", "forest", 1.02),
+                                       ("408", "sym408", "veg_walk", 1.03)]:
+                if isom(code) is None:
+                    pm(sym, zo, None, spr(key), to_mask=False)
+            if isom("410") is None:
+                # živý plot jako plocha nad zpevněnou plochou (1.56)
+                pm("sym410", 1.58, None, spr("hedge_area"), to_mask=False)
+                pm("sym410l", 50, None, spr("hedge"), to_mask=False)
 
         # 408 - Živý plot / alej
         cgdf = isom("408")
@@ -571,6 +631,9 @@ def add_vector_layers(
         else:
             pm("sym417a", 54, c("natural") == "tree", gdf_centroids)
             pm("sym417b", 55, c("natural") == "tree", gdf_centroids)
+            # sprint: stromořadí (natural=tree_row je linie) rozložené na stromy
+            pm("sym417a", 54, None, spr("tree_pts"), to_mask=False)
+            pm("sym417b", 55, None, spr("tree_pts"), to_mask=False)
 
         # 418 - Výrazný keř
         cgdf = isom("418")
@@ -596,6 +659,13 @@ def add_vector_layers(
         cgdf = isom("501")
         if cgdf is not None:
             pm("sym501", 49, None, cgdf, to_mask=False)
+        elif sprint is not None:
+            # Půdorys zpevněných ploch nad LiDAR vegetací (1.0–1.5) a ortofotem
+            # (1.55), pod 520 (1.6) a budovami. Mosty zvlášť nad vodou (52).
+            pm("sym501", 1.56, None, spr("paved"), to_mask=False)
+            pm("sym501", 60, None, spr("paved_bridge"), to_mask=False)
+            pm("sym512-1", 61, None, spr("bridge_edge"), to_mask=False)
+            pm("sym501-1", 46, None, spr("kerb"), to_mask=False)
         elif zab_in("ParkovisteOdpocivka", "ArealUceloveZastavby"):
             if zab("ParkovisteOdpocivka") is not None:
                 pm("sym501", 49, None, zab("ParkovisteOdpocivka"), to_mask=False)
@@ -619,6 +689,8 @@ def add_vector_layers(
         for sym, z in [("sym502Da", 45), ("sym502Db", 47), ("sym502Dc", 48)]:
             if cgdf is not None:
                 pm(sym, z, None, cgdf, to_mask=False)
+            elif sprint is not None:
+                pass  # sprint: silnice jsou v půdorysu 501
             elif zab("SilniceDalnice") is not None:
                 mask = _get_col(zab("SilniceDalnice"), "typsil_k").isin(["D1", "D2", "M"])
                 pm(sym, z, mask, zab("SilniceDalnice"))
@@ -635,6 +707,8 @@ def add_vector_layers(
         for sym, z in [("sym502a", 45), ("sym502b", 47)]:
             if cgdf is not None:
                 pm(sym, z, None, cgdf, to_mask=False)
+            elif sprint is not None:
+                pass  # sprint: silnice jsou v půdorysu 501
             elif zab_in("SilniceDalnice", "Ulice", "SilniceVeVastavbe"):
                 if zab("SilniceDalnice") is not None:
                     mask = ~_get_col(zab("SilniceDalnice"), "typsil_k").isin(["D1", "D2", "M"])
@@ -655,6 +729,8 @@ def add_vector_layers(
                         (c("bridge") != "yes") & (c("access") != "private"))
         if cgdf is not None:
             pm("sym503", 45, None, cgdf, to_mask=False)
+        elif sprint is not None:
+            pass  # sprint: zpevněné cesty jsou v půdorysu 501
         elif zab_in("SilniceNeevidovana", "Cesta", "LyzarskyMustek"):
             if zab("SilniceNeevidovana") is not None:
                 pm("sym503", 45, None, zab("SilniceNeevidovana"), to_mask=False)
@@ -676,6 +752,12 @@ def add_vector_layers(
                       (c("bridge") != "yes") & (c("access") != "private"))
         if cgdf is not None:
             pm("sym504", 45, None, cgdf, to_mask=False)
+        elif sprint is not None:
+            # sprint: nezpevněná vozová cesta = 505.2 (stopa 2 m). Okraj dle
+            # OOM šablony: čára 0.5 mm, border shift 0.05 mm → osa 0.30 mm od středu
+            offset_5052_m = (0.5 / 2 + 0.05) / 1000 * scale
+            pm("sym505-2", 45, None, spr("track"), to_mask=False)
+            pm_border("sym505b", 45.5, None, spr("track"), offset_5052_m, to_mask=False)
         elif zab("Cesta") is not None:
             mask = (_get_col(zab("Cesta"), "povrch_p").isin([
                 "zpevněný (nosný terén, štěrk, kalený povrch)",
@@ -703,6 +785,10 @@ def add_vector_layers(
         if cgdf is not None:
             pm("sym505", 45, None, cgdf, to_mask=False)
             pm_border("sym505b", 45.5, None, cgdf, offset_505_m, to_mask=False)
+        elif sprint is not None:
+            # sprint: nezpevněné chodníky, cyklostezky a štěrkové cesty v parku
+            pm("sym505", 45, None, spr("footpath"), to_mask=False)
+            pm_border("sym505b", 45.5, None, spr("footpath"), offset_505_m, to_mask=False)
         elif zab_in("Ulice", "Cesta"):
             if zab("Ulice") is not None:
                 mask = ~_get_col(zab("Ulice"), "typulice_k").isin(["925", "025"])
@@ -723,6 +809,8 @@ def add_vector_layers(
                      (c("bridge") != "yes") & (c("access") != "private"))
         if cgdf is not None:
             pm("sym506", 45, None, cgdf, to_mask=False)
+        elif sprint is not None:
+            pm("sym506", 45, None, spr("path"), to_mask=False)
         elif zab("Pesina") is not None:
             pm("sym506", 45, None, zab("Pesina"), to_mask=False)
         else:
@@ -732,6 +820,8 @@ def add_vector_layers(
         cgdf = isom("507")
         if cgdf is not None:
             pm("sym507", 45, None, cgdf, to_mask=False)
+        elif sprint is not None:
+            pm("sym507", 45, None, spr("path_low"), to_mask=False)
         else:
             pm("sym507", 45,
                (c("highway") == "path") &
@@ -748,38 +838,41 @@ def add_vector_layers(
         else:
             pm("sym508", 38, c("man_made") == "cutline", gdf_lines)
 
-        # Mosty - dálnice
-        mask_bridge_double = (c("highway").isin(["motorway", "trunk"]) &
-                              ~c("tunnel").isin(["yes", "avalanche_protector", "building_passage"]) &
-                              (c("bridge") == "yes") & (c("access") != "private"))
-        for sym, z in zip(["sym502DBa", "sym502DBb", "sym502Da", "sym502Db", "sym502Dc"],
-                          [65, 66, 67, 68, 69]):
-            pm(sym, z, mask_bridge_double, gdf_lines)
+        # Mosty a lávky ve stylu ISOM (černé okraje) — ve sprintu jsou mosty
+        # součástí půdorysu 501 (paved_bridge + hrany 512)
+        if sprint is None:
+            # Mosty - dálnice
+            mask_bridge_double = (c("highway").isin(["motorway", "trunk"]) &
+                                  ~c("tunnel").isin(["yes", "avalanche_protector", "building_passage"]) &
+                                  (c("bridge") == "yes") & (c("access") != "private"))
+            for sym, z in zip(["sym502DBa", "sym502DBb", "sym502Da", "sym502Db", "sym502Dc"],
+                              [65, 66, 67, 68, 69]):
+                pm(sym, z, mask_bridge_double, gdf_lines)
 
-        # Mosty - hlavní silnice
-        mask_bridge_major = (c("highway").isin(["highway_link", "trunk_link", "primary", "primary_link",
-                                                 "secondary", "secondary_link", "residential", "tertiary",
-                                                 "living_street"]) &
-                             ~c("tunnel").isin(["yes", "avalanche_protector", "building_passage"]) &
-                             (c("bridge") == "yes") & (c("access") != "private"))
-        for sym, z in zip(["sym502Ba", "sym502Bb", "sym502a", "sym502b"], [65, 66, 67, 68]):
-            pm(sym, z, mask_bridge_major, gdf_lines)
+            # Mosty - hlavní silnice
+            mask_bridge_major = (c("highway").isin(["highway_link", "trunk_link", "primary", "primary_link",
+                                                     "secondary", "secondary_link", "residential", "tertiary",
+                                                     "living_street"]) &
+                                 ~c("tunnel").isin(["yes", "avalanche_protector", "building_passage"]) &
+                                 (c("bridge") == "yes") & (c("access") != "private"))
+            for sym, z in zip(["sym502Ba", "sym502Bb", "sym502a", "sym502b"], [65, 66, 67, 68]):
+                pm(sym, z, mask_bridge_major, gdf_lines)
 
-        # Mosty - vedlejší silnice
-        mask_bridge_minor = (c("highway").isin(["tertiary_link", "service", "track", "road", "unclassified"]) &
-                             ~c("tunnel").isin(["yes", "avalanche_protector", "building_passage"]) &
-                             (c("bridge") == "yes") & (c("access") != "private"))
-        for sym, z in zip(["sym503Ba", "sym503Bb", "sym503"], [65, 66, 67]):
-            pm(sym, z, mask_bridge_minor, gdf_lines)
+            # Mosty - vedlejší silnice
+            mask_bridge_minor = (c("highway").isin(["tertiary_link", "service", "track", "road", "unclassified"]) &
+                                 ~c("tunnel").isin(["yes", "avalanche_protector", "building_passage"]) &
+                                 (c("bridge") == "yes") & (c("access") != "private"))
+            for sym, z in zip(["sym503Ba", "sym503Bb", "sym503"], [65, 66, 67]):
+                pm(sym, z, mask_bridge_minor, gdf_lines)
 
-        # Lávka
-        if zab("Lavka") is not None:
-            pm("sym503", 40, None, zab("Lavka"), to_mask=False)
-        else:
-            pm("sym503", 67,
-               c("highway").isin(["path", "cycleway", "footway", "bridleway"]) &
-               (c("bridge") == "yes") & (c("access") != "private"),
-               gdf_lines)
+            # Lávka
+            if zab("Lavka") is not None:
+                pm("sym503", 40, None, zab("Lavka"), to_mask=False)
+            else:
+                pm("sym503", 67,
+                   c("highway").isin(["path", "cycleway", "footway", "bridleway"]) &
+                   (c("bridge") == "yes") & (c("access") != "private"),
+                   gdf_lines)
 
         # 509 - Železnice
         cgdf = isom("509")
@@ -802,6 +895,12 @@ def add_vector_layers(
                                (c("bridge") == "yes"))
         for sym, z in zip(["sym509Ba", "sym509Bb", "sym509a", "sym509b"], [60, 61, 62, 63]):
             pm(sym, z, mask_bridge_railway, gdf_lines)
+
+        # 509.2 - Tramvaj (sprint; v lesní mapě se nekreslí)
+        if isom("509.2") is not None:
+            pm("sym509-2", 41, None, isom("509.2"), to_mask=False)
+        else:
+            pm("sym509-2", 41, None, spr("tram"), to_mask=False)
 
     # ----------------------------------------------------------------
     # MAN MADE
@@ -834,6 +933,10 @@ def add_vector_layers(
         if cgdf is not None:
             pm("sym513-1a", 52, None, cgdf, to_mask=False)
             pm("sym513-1b", 52, None, cgdf, to_mask=False)
+        elif sprint is not None:
+            # nízké zdi (height < 1 m, wall=dry_stone) — mezery u bran
+            pm("sym513-1a", 52, None, spr("wall_pass"), to_mask=False)
+            pm("sym513-1b", 52, None, spr("wall_pass"), to_mask=False)
         elif zab_in("Zed", "NasupisteHraze"):
             for zk in ["Zed", "NasupisteHraze"]:
                 if zab(zk) is not None:
@@ -847,6 +950,9 @@ def add_vector_layers(
         if cgdf is not None:
             pm("sym515a", 52, None, cgdf, to_mask=False)
             pm("sym515b", 52, None, cgdf, to_mask=False)
+        elif sprint is not None:
+            # ostatní zdi, opěrné zdi, hradby — mezery u bran
+            pm("sym515a", 52, None, spr("wall_imp"), to_mask=False)
         elif zab("Zed") is not None:
             mask = _get_col(zab("Zed"), "typzed_p").isin(
                 ["protihluková stěna", "zeď vodního díla", "zeď ostatní"])
@@ -856,13 +962,29 @@ def add_vector_layers(
         else:
             pm("sym515a", 52, c("barrier").isin(["city_wall", "retaining_wall", "wall"]), gdf_lines)
 
+        # 516 / 518 - Plot nebo zábradlí (překonatelný / nepřekonatelný),
+        # 519 - Přelez. Jen sprint — v lesní mapě se ploty z OSM nekreslí.
+        for code, sym, key in [("516", "sym516", "fence_pass"),
+                               ("518", "sym518", "fence_imp"),
+                               ("519", "sym519", "crossing")]:
+            cgdf = isom(code)
+            if cgdf is not None:
+                pm(sym, 52, None, cgdf, to_mask=False)
+            else:
+                pm(sym, 52, None, spr(key), to_mask=False)
+
         # 520 - Privátní oblast
         if _section("private"):
             cgdf = isom("520")
             if cgdf is not None:
                 pm("sym520", 1.5, None, cgdf, to_mask=False)
+            elif sprint is not None:
+                # access=private/no, záhony, staveniště, školky, zahrádkářské
+                # kolonie + soukromé zahrady u rodinných domů. Nad zpevněnou
+                # plochou (soukromé parkoviště/příjezd je taky 520).
+                pm("sym520", 1.6, None, spr("forbidden"), to_mask=False)
             else:
-                garden_layers = ["Hrbitov", "Letiste", "OvocnySadZahrada",
+                garden_layers =["Hrbitov", "Letiste", "OvocnySadZahrada",
                                  "PovrchTezbaLom", "ArealUceloveZastavby", "Skladka"]
                 found = False
                 for gl in garden_layers:
@@ -884,16 +1006,25 @@ def add_vector_layers(
             if cgdf is not None:
                 pm("sym521", 49, None, _merge_touching(cgdf), to_mask=False)
             elif zab("BudovaJednotlivaNeboBlokBudov") is not None:
-                pm("sym521", 49, None, _merge_touching(zab("BudovaJednotlivaNeboBlokBudov")), to_mask=False)
+                pm("sym521", 49, None, _cut_passages(_merge_touching(zab("BudovaJednotlivaNeboBlokBudov"))),
+                   to_mask=False)
             elif not gdf_polys.empty:
-                bmask = (c("building").notna() & (c("building") != "") &
-                         ~c("building").isin(["roof"])).reindex(gdf_polys.index).fillna(False)
-                pm("sym521", 49, None, _merge_touching(gdf_polys[bmask]), to_mask=False)
+                if sprint is not None:
+                    # bez přístřešků/carportů (→ 522) a podzemních budov
+                    bmask = sprint_building_mask(gdf_polys)
+                else:
+                    bmask = (c("building").notna() & (c("building") != "") &
+                             ~c("building").isin(["roof"])).reindex(gdf_polys.index).fillna(False)
+                pm("sym521", 49, None, _cut_passages(_merge_touching(gdf_polys[bmask])), to_mask=False)
 
         # 522 - Zastřešení
         cgdf = isom("522")
         if cgdf is not None:
             pm("sym522", 36, None, cgdf, to_mask=False)
+        elif sprint is not None and not gdf_polys.empty:
+            # přístřešky, carporty, zastřešení + průchody/průjezdy budovou
+            pm("sym522", 36, sprint_canopy_mask(gdf_polys), gdf_polys)
+            pm("sym522", 49.5, None, spr("passage"), to_mask=False)
         else:
             pm("sym522", 36, c("building") == "roof", gdf_polys)
 

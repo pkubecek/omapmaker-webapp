@@ -393,6 +393,11 @@
     <symbol id="sym410" type="area">
         <style facecolor="#0e990e" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 410.1 Neprůchodná vegetace, minimální šířka (živý plot, OSM barrier=hedge).
+         Dle OOM šablony ISSprOM 2019_4000: line_width 0.4 mm = 1.1339 pt. -->
+    <symbol id="sym410l" type="line">
+        <style color="#0e990e" linewidth="1.1339" linestyle="solid" />
+    </symbol>
 
     <!-- 411: Nepřekonatelná vegetace -->
     <symbol id="sym411" type="area">
@@ -583,6 +588,12 @@
          (mezera 0.2222mm, čárka 1.7778mm). -->
     <symbol id="sym505b" type="line">
         <style color="#000000" linewidth="0.4" linestyle="(0, (5.0394, 0.6299))" solid_capstyle="butt" />
+    </symbol>
+    <!-- 505.2 Nezpevněná cesta, stopa 2 m (OSM highway=track a nezpevněné
+         silnice ve sprintu). Dle OOM šablony: line_width 0.5 mm = 1.4173 pt,
+         okraje jako u 505 (sym505b), posun okraje řeší vector_layers.py. -->
+    <symbol id="sym505-2" type="line">
+        <style color="#e8ae80" linewidth="1.4173" linestyle="solid" />
     </symbol>
 
     <!-- 506: Malá nezpevněná pěšina nebo cesta -->

@@ -89,7 +89,9 @@ _ISSPROM_OVERRIDES = {
     "sym502a": "501.18", "sym502b": "501.18", "sym502Ba": "501.18", "sym502Bb": "501.18",
     "sym503": "501.8", "sym503Ba": "501.8", "sym503Bb": "501.8",
     "sym504": "505.2",    # Unpaved footpath or track, 2 m
+    "sym505-2": "505.2",  # sprint: highway=track / nezpevněné silnice (sprint_osm.py)
     "sym505": "505.1",    # Unpaved footpath or track, 1.4 m
+    "sym410l": "410.1",   # Impassable vegetation, minimum width (živý plot)
     "sym509a": "509.1", "sym509b": "509.1", "sym509Ba": "509.1", "sym509Bb": "509.1",
     "sym509-2": "509.2",  # Tramway
     "sym511a": "511",

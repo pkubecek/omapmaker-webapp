@@ -583,6 +583,9 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
                 "access": True, "bridge": True, "tunnel": True, "surface": True,
                 "tracktype": True, "trail_visibility": True, "geological": True,
                 "intermittent": True, "covered": True, "place": True, "emergency": True,
+                # sprint (sprint_osm.py): plochy vozovek/chodníků bývají jen
+                # s area:highway=*, nástupiště jen s public_transport=platform
+                "area:highway": True, "public_transport": True,
             }
 
             # Hlavní instance overpass-api.de u cloudových IP adres (Railway, AWS, ...)
