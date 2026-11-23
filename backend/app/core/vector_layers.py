@@ -233,7 +233,7 @@ def add_vector_layers(
     sprint = None
     if scale is not None and scale <= SPRINT_MAX_SCALE and gdf is not None and not gdf.empty:
         try:
-            sprint = build_sprint_layers(gdf)
+            sprint = build_sprint_layers(gdf, extent=extent)
         except Exception as e:
             print(f"[vector_layers] Sprintové OSM vrstvy selhaly, kreslím postaru: {e}")
             sprint = None
@@ -666,6 +666,8 @@ def add_vector_layers(
             pm("sym501", 60, None, spr("paved_bridge"), to_mask=False)
             pm("sym512-1", 61, None, spr("bridge_edge"), to_mask=False)
             pm("sym501-1", 46, None, spr("kerb"), to_mask=False)
+            # obrys zpevněných ploch — pod budovami (49), ať se kryje s jejich obrysem
+            pm("sym501-1", 48, None, spr("paved_edge"), to_mask=False)
         elif zab_in("ParkovisteOdpocivka", "ArealUceloveZastavby"):
             if zab("ParkovisteOdpocivka") is not None:
                 pm("sym501", 49, None, zab("ParkovisteOdpocivka"), to_mask=False)

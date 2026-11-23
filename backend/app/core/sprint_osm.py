@@ -297,9 +297,10 @@ def _line_parts(g):
     return [p for sub in getattr(g, "geoms", []) for p in _line_parts(sub)]
 
 
-def build_sprint_layers(gdf):
+def build_sprint_layers(gdf, extent=None):
     """gdf: OSM GeoDataFrame v projekčním CRS (oříznutý na výřez mapy).
-    Vrací dict {název vrstvy: GeoDataFrame | None} — viz docstring modulu."""
+    extent: (minx, maxx, miny, maxy) výřezu — obrys zpevněných ploch se na
+    hraně mapy nekreslí. Vrací dict {název vrstvy: GeoDataFrame | None}."""
     out = {}
     if gdf is None or gdf.empty:
         return out
@@ -565,6 +566,29 @@ def build_sprint_layers(gdf):
         return _union(list(keep.geometry)) if not keep.empty else None
 
     out["forbidden"] = run("forbidden", forbidden)
+
+    # ---------------- obrys zpevněných ploch (501.1) ----------------
+    def paved_edge():
+        p = out.get("paved")
+        if p is None:
+            return None
+        edges = _lines_only(_union(list(p.geometry.boundary)))
+        if edges is None:
+            return None
+        if extent is not None:
+            minx, maxx, miny, maxy = extent
+            frame = shapely.box(minx, miny, maxx, maxy)
+            # mimo výřez nic, a podél hrany mapy taky ne (tam plocha jen končí)
+            edges = edges.intersection(frame).difference(frame.exterior.buffer(0.2))
+        # u nájezdu na most (most má vlastní hrany 512) a pod 520 (to má obrys samo)
+        for key, buf in (("paved_bridge", 0.3), ("forbidden", 0.0)):
+            g = out.get(key)
+            if g is not None and edges is not None and not edges.is_empty:
+                cut = _union(list(g.geometry))
+                edges = edges.difference(cut.buffer(buf) if buf else cut)
+        return _gdf([_lines_only(edges)], crs)
+
+    out["paved_edge"] = run("paved_edge", paved_edge)
 
     n = {k: (len(v) if v is not None else 0) for k, v in out.items()}
     print(f"[sprint_osm] {n}")

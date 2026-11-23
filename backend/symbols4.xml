@@ -95,9 +95,10 @@
     </symbol>
 
     <!-- 104: Zemní sráz (min. výška 1m, spádovky) -->
+    <!-- Délka zoubku 3 m = 0.75 mm na mapě 1:4000 (OOM šablona ISSprOM 2019_4000, mid symbol 0-750 µm). -->
     <symbol id="sym104" type="line">
         <style color="#d15c00" linewidth="0.7654" linestyle="solid" capstyle="butt" />
-        <style_ticks length="4" spacing="5" linewidth="0.4536" color="#d15c00" />
+        <style_ticks length="3" spacing="5" linewidth="0.4536" color="#d15c00" />
     </symbol>
 
     <!-- 105.1: Malý zemní val -->
@@ -696,13 +697,11 @@
     <!-- 516: Překonatelný plot nebo zábradlí -->
     <symbol id="sym516" type="line">
         <style color="#000000" linewidth="0.5953" linestyle="solid" />
-        <style_ticks length="2" spacing="2.835" linewidth="0.3" color="#000000" angle="45" />
     </symbol>
 
     <!-- 518: Nepřekonatelný plot nebo zábradlí -->
     <symbol id="sym518" type="line">
         <style color="#000000" linewidth="1.1339" linestyle="solid" />
-        <style_ticks length="6.66667" spacing="4.16833" linewidth="0.56" color="#000000" angle="45" />
     </symbol>
 
     <!-- 519: Průchod (volitelné) -->
