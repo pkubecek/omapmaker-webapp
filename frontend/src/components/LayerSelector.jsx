@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { symbolColor } from './VectorPreview';
+import { useT } from '../i18n';
 
 const GROUP_LABELS = {
   contours: 'Terén / vrstevnice',
@@ -45,6 +46,7 @@ const S = {
  * showBulk: tlačítka Zapnout vše / Vypnout vše
  */
 export default function LayerSelector({ vectorData, selectedCodes, onChange, symbolColors, showBulk }) {
+  const t = useT();
   const [openGroups, setOpenGroups] = useState({});
 
   const { groups, allCodes } = useMemo(() => {
@@ -89,8 +91,8 @@ export default function LayerSelector({ vectorData, selectedCodes, onChange, sym
     <div style={S.wrap}>
       {showBulk && (
         <div style={S.bulkRow}>
-          <button style={S.bulkBtn} onClick={() => onChange(null)}>Zapnout vše</button>
-          <button style={S.bulkBtn} onClick={() => onChange(new Set())}>Vypnout vše</button>
+          <button style={S.bulkBtn} onClick={() => onChange(null)}>{t('Zapnout vše')}</button>
+          <button style={S.bulkBtn} onClick={() => onChange(new Set())}>{t('Vypnout vše')}</button>
         </div>
       )}
       {Object.entries(groups).map(([groupName, codeMap]) => {
@@ -112,7 +114,7 @@ export default function LayerSelector({ vectorData, selectedCodes, onChange, sym
               />
               {symbolColors && <span style={{ ...S.swatch, background: symbolColor(codes[0], groupName, symbolColors) }} />}
               <span style={S.groupLabel} onClick={() => setOpenGroups((o) => ({ ...o, [groupName]: !open }))}>
-                {GROUP_LABELS[groupName] || groupName}
+                {GROUP_LABELS[groupName] ? t(GROUP_LABELS[groupName]) : groupName}
               </span>
               <span style={{ color: 'var(--text-muted)' }}>{codes.length}</span>
             </div>

@@ -37,7 +37,7 @@ from .processor import (
     find_depressions, find_knolls,
     make_clip_polygon,
 )
-from .renderer import generate_contour_layers, setup_map_figure
+from .renderer import generate_contour_layers, setup_map_figure, find_slope_lines
 from .symbols import SymbolLibrary
 from .exporter import OomCollector
 from .geo_ref import horizontal_crs, crs_label, crs_for_oom, magnetic_north_rotation
@@ -48,6 +48,7 @@ from .ortho_surface import fetch_ortho, ortho_surface_gdf
 # špička paměti jedné dlaždice ~1,5–2 GB (měřeno; dominuje Delaunayova triangulace).
 TILE_SIZE_M = 1500
 OVERLAP_M = 150   # překryv kvůli artefaktům na hranicích
+UNDERGROWTH_SYM = {"Podrost_pomaly": "sym407", "Podrost_chuze": "sym409"}
 DSM_MARGIN_M = 5  # DSM body i kousek za hranou dlaždice, ať lineární interpolace nemá díry u okraje
 
 
@@ -83,6 +84,8 @@ def render_from_cache(job_id: str, output_dir: str, selected_codes=None,
         gdf_vegetation=cache["merged"]["gdf_vegetation"],
         gdf_rocks=cache["merged"]["gdf_rocks"],
         contour_layers=cache["merged"]["contour_layers"],
+        slope_lines=cache["merged"].get("slope_lines"),
+        gdf_undergrowth=cache["merged"].get("gdf_undergrowth"),
         depressions=cache["merged"]["depressions"],
         knolls=cache["merged"]["knolls"],
         gdf_ortho=cache["merged"].get("gdf_ortho"),
@@ -249,6 +252,21 @@ def _process_tile(
     del vegetation_height
     gc.collect()
 
+    # Podrost z mračna bodů (jen PL/CH/FR — viz undergrowth.py)
+    gdf_undergrowth = None
+    if params.get("undergrowth_tif"):
+        tcb("Podrost...")
+        try:
+            from .undergrowth import undergrowth_polygons
+            ug = undergrowth_polygons(params["undergrowth_tif"], (minx, miny, maxx, maxy),
+                                      scale=params.get("scale", 10_000))
+            if ug:
+                gdf_undergrowth = gpd.GeoDataFrame(
+                    {"class_name": [c for _, c in ug]}, geometry=[g for g, _ in ug], crs=CURRENT_CRS)
+            print(f"[tile {tile_idx}] Podrost: {len(ug)} ploch")
+        except Exception as e:
+            print(f"[tile {tile_idx}] Podrost chyba: {e}")
+
     tcb("Vektorizuji skály...")
     gdf_rocks = vectorize_rocks(grid_x, grid_y, dmr_grid_linear_viz, transform,
                                   slope_threshold_deg=SLOPE_THRESHOLD)
@@ -269,6 +287,19 @@ def _process_tile(
     for k, gdf_c in contour_layers.items():
         if not gdf_c.empty:
             contour_layers[k] = gdf_c.set_crs(CURRENT_CRS, allow_override=True)
+
+    # Spádovky ve velkých jámách — z vrstevnic celé dlaždice i s překryvem
+    # (jáma u hranice dlaždice je tu ještě celá a uzavřená); do výsledku jen
+    # čárky začínající v core, ať se mezi dlaždicemi neduplikují.
+    try:
+        gdf_slope = find_slope_lines(
+            contour_layers, grid_x, grid_y, dmr_grid_cubic_viz,
+            scale=params.get("scale", 10_000),
+            min_diameter_m=params.get("dep_max_diameter", 5),
+        )
+    except Exception as e:
+        print(f"[tile {tile_idx}] Spádovky chyba: {e}")
+        gdf_slope = gpd.GeoDataFrame({"layer": []}, geometry=[])
 
     tcb("Kupky a prohlubně...")
     depressions = find_depressions(
@@ -298,6 +329,7 @@ def _process_tile(
             return gdf
 
     gdf_vegetation = clip_to_core(gdf_vegetation)
+    gdf_undergrowth = clip_to_core(gdf_undergrowth)
     gdf_rocks = clip_to_core(gdf_rocks)
     for k in contour_layers:
         contour_layers[k] = clip_to_core(contour_layers[k])
@@ -308,6 +340,13 @@ def _process_tile(
           f"{0 if gdf_vegetation is None else len(gdf_vegetation)} prvků")
     print(f"[debug-contours] gdf_rocks po clip_to_core: "
           f"{0 if gdf_rocks is None else len(gdf_rocks)} prvků")
+    if not gdf_slope.empty:
+        starts = gpd.points_from_xy(
+            [g.coords[0][0] for g in gdf_slope.geometry],
+            [g.coords[0][1] for g in gdf_slope.geometry])
+        gdf_slope = gdf_slope[[core_box.covers(p) for p in starts]]
+    gdf_slope = gdf_slope.set_crs(CURRENT_CRS, allow_override=True)
+    print(f"[tile {tile_idx}] Spádovky: {len(gdf_slope)} čárek")
     if depressions:
         dep_gdf = gpd.GeoDataFrame(geometry=depressions, crs=CURRENT_CRS)
         dep_gdf = clip_to_core(dep_gdf)
@@ -324,8 +363,10 @@ def _process_tile(
         "extent": (core_x0, core_x1, core_y0, core_y1),
         "full_extent": extent,
         "gdf_vegetation": gdf_vegetation,
+        "gdf_undergrowth": gdf_undergrowth,
         "gdf_rocks": gdf_rocks,
         "contour_layers": contour_layers,
+        "slope_lines": gdf_slope,
         "depressions": depressions,
         "knolls": knolls,
         "clip_polygon": clip_polygon,
@@ -346,6 +387,8 @@ def _merge_tile_results(tile_results):
     all_veg, all_rocks = [], []
     all_contours = {"base": [], "major": [], "minor": []}
     all_dep, all_kno = [], []
+    all_slope = []
+    all_under = []
     all_clips = []
 
     for tr in tile_results:
@@ -361,6 +404,12 @@ def _merge_tile_results(tile_results):
                 all_contours[k].append(gdf_c)
         all_dep.extend(tr["depressions"])
         all_kno.extend(tr["knolls"])
+        gs = tr.get("slope_lines")
+        if gs is not None and not gs.empty:
+            all_slope.append(gs)
+        gu = tr.get("gdf_undergrowth")
+        if gu is not None and not gu.empty:
+            all_under.append(gu)
         if tr["clip_polygon"] is not None:
             all_clips.append(tr["clip_polygon"])
 
@@ -382,6 +431,8 @@ def _merge_tile_results(tile_results):
         "gdf_vegetation": safe_concat(all_veg),
         "gdf_rocks": safe_concat(all_rocks),
         "contour_layers": merged_contours,
+        "slope_lines": safe_concat(all_slope),
+        "gdf_undergrowth": safe_concat(all_under),
         "depressions": all_dep,
         "knolls": all_kno,
         "clip_polygon": clip_union,
@@ -448,6 +499,7 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         "dep_min_depth": DEP_MIN_DEPTH,
         "kno_min_diameter": KNO_MIN_DIAM, "kno_max_diameter": KNO_MAX_DIAM,
         "kno_min_height": KNO_MIN_HEIGHT,
+        "scale": SCALE,   # délka spádovek, min. plocha podrostu (mm na mapě)
     }
 
     # Symbols
@@ -495,6 +547,13 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         src_crs = CRS.from_epsg(2180)
     CURRENT_CRS = crs_label(src_crs)
     tile_params["crs"] = CURRENT_CRS
+
+    # Podrost (407/409) — raster ze stahování (undergrowth.py) leží vedle DMR
+    from .undergrowth import UNDERGROWTH_FILENAME
+    _ug = os.path.join(os.path.dirname(dmr_path), UNDERGROWTH_FILENAME)
+    tile_params["undergrowth_tif"] = _ug if os.path.exists(_ug) else None
+    if tile_params["undergrowth_tif"]:
+        cb(3, "Podrost: data z mračna bodů k dispozici")
     cb(3, f"Souřadnicový systém z dat: {src_crs.name} ({CURRENT_CRS if CURRENT_CRS.startswith('EPSG:') else 'bez EPSG kódu'})")
 
     try:
@@ -853,6 +912,16 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         if gdf_c is not None and not gdf_c.empty:
             collector.collect(sym_key, gdf_c, group="contours")
 
+    # Spádovky — v GPKG jako krátké úsečky se symbolem vrstevnice (101/103),
+    # ne jako bodové 101.1/103.1: OOM při importu z GPKG neumí nastavit
+    # natočení bodu, takže by všechny čárky mířily stejným směrem.
+    gdf_slope = merged.get("slope_lines")
+    if gdf_slope is not None and not gdf_slope.empty:
+        for sym_key, layers in [("sym101", ("base", "major")), ("sym103", ("minor",))]:
+            sub = gdf_slope[gdf_slope["layer"].isin(layers)]
+            if not sub.empty:
+                collector.collect(sym_key, sub, group="contours")
+
     # Skály
     if merged["gdf_rocks"] is not None and not merged["gdf_rocks"].empty:
         collector.collect("sym201", merged["gdf_rocks"], group="rocks")
@@ -878,6 +947,14 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
             if not subset.empty:
                 collector.collect(sym_key, subset, group="vegetation")
 
+    # Podrost (šrafy) z mračna bodů
+    ug = merged.get("gdf_undergrowth")
+    if ug is not None and not ug.empty:
+        for class_name, sym_key in UNDERGROWTH_SYM.items():
+            subset = ug[ug["class_name"] == class_name]
+            if not subset.empty:
+                collector.collect(sym_key, subset, group="vegetation")
+
     # Ortofoto plochy
     gdf_ortho = merged.get("gdf_ortho")
     if gdf_ortho is not None and not gdf_ortho.empty:
@@ -899,6 +976,8 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         gdf_vegetation=merged["gdf_vegetation"],
         gdf_rocks=merged["gdf_rocks"],
         contour_layers=merged["contour_layers"],
+        slope_lines=merged.get("slope_lines"),
+        gdf_undergrowth=merged.get("gdf_undergrowth"),
         depressions=merged["depressions"],
         knolls=merged["knolls"],
         gdf_ortho=merged.get("gdf_ortho"),

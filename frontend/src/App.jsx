@@ -6,10 +6,14 @@ import OutputPanel from './components/OutputPanel';
 import CuzkDownloader from './components/CuzkDownloader';
 import HelpModal from './components/HelpModal';
 import Tour, { TOUR_SEEN_KEY } from './components/Tour';
+import WhatsNewModal, { whatsNewSeen, markWhatsNewSeen } from './components/WhatsNewModal';
 import MobileLayout from './components/MobileLayout';
 import TabletLayout from './components/TabletLayout';
 import { useBreakpoint } from './hooks/useBreakpoint';
 import { startJob, getJobStatus, cancelJob, heartbeatJob, releaseJob } from './api';
+import FeedbackModal from './components/FeedbackModal';
+import { t, useT } from './i18n';
+import { APP_VERSION } from './components/WhatsNewModal';
 
 const DEFAULT_SETTINGS = {
   scale: '10000',
@@ -66,6 +70,7 @@ function nowStr() {
 }
 
 export default function App() {
+  useT(); // překreslit při změně jazyka (texty níže volají t())
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [files, setFiles] = useState(DEFAULT_FILES);
   const [bbox, setBbox] = useState(null);
@@ -77,6 +82,13 @@ export default function App() {
   // Průvodce rozhraním — jednou po první návštěvě (po zavření nápovědy)
   const [showTour, setShowTour] = useState(false);
   const tourSeen = () => { try { return localStorage.getItem(TOUR_SEEN_KEY) === '1'; } catch { return true; } };
+  // Novinky verze — jednou každému, kdo aplikaci už zná (prošel průvodcem).
+  // Nováček dostane nápovědu + průvodce a novinky by pro něj byly šum.
+  const [showWhatsNew, setShowWhatsNew] = useState(() => {
+    if (whatsNewSeen()) return false;
+    if (!tourSeen()) { markWhatsNewSeen(); return false; }
+    return true;
+  });
   useEffect(() => {
     if (!showHelp && !tourSeen()) setShowTour(true); // nápověda se nezobrazila → rovnou průvodce
   }, []);
@@ -94,18 +106,18 @@ export default function App() {
   useEffect(() => {
     if (job.status !== 'done' || !job.jobId) return undefined;
     const id = job.jobId;
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       heartbeatJob(id).catch((err) => {
         if (err.response?.status === 404) {
-          clearInterval(t);
+          clearInterval(timer);
           setLogLines((prev) => [...prev.slice(-199), {
             time: nowStr(), type: 'warn',
-            msg: 'Výsledek už byl ze serveru smazán — pro nové stažení spusť generování znovu.',
+            msg: t('Výsledek už byl ze serveru smazán — pro nové stažení spusť generování znovu.'),
           }]);
         }
       });
     }, 60000);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   }, [job.status, job.jobId]);
   useEffect(() => {
     const onLeave = () => releaseJob(jobIdRef.current);
@@ -142,12 +154,15 @@ export default function App() {
         }
         if (data.status === 'done' || data.status === 'error' || data.status === 'cancelled') {
           stopPolling();
-          if (data.status === 'done') addLog('Analýza dokončena.', 'ok');
-          else if (data.status === 'cancelled') addLog('Job zrušen.', 'warn');
-          else addLog('Chyba: ' + (data.error || 'Neznámá chyba'), 'warn');
+          if (data.status === 'done') addLog(t('Analýza dokončena.'), 'ok');
+          else if (data.status === 'cancelled') addLog(t('Job zrušen.'), 'warn');
+          else {
+            setJob((prev) => ({ ...prev, error: data.error || null }));
+            addLog(t('Chyba: {msg}', { msg: data.error || t('Neznámá chyba') }), 'warn');
+          }
         }
       } catch (err) {
-        addLog('Chyba při komunikaci se serverem.', 'warn');
+        addLog(t('Chyba při komunikaci se serverem.'), 'warn');
       }
     }, 1500);
   }, [addLog]);
@@ -158,8 +173,8 @@ export default function App() {
     if (jobIdRef.current) releaseJob(jobIdRef.current);
     setLogLines([]);
     lastStepRef.current = null;
-    setJob({ status: 'queued', progress: 0, step: 'Odesílám data...', jobId: null });
-    addLog('Spouštím analýzu...', 'info');
+    setJob({ status: 'queued', progress: 0, step: t('Odesílám data...'), jobId: null });
+    addLog(t('Spouštím analýzu...'), 'info');
 
     const formData = new FormData();
 
@@ -222,47 +237,47 @@ export default function App() {
 
     try {
       const { job_id } = await startJob(formData, params);
-      addLog(`Job spuštěn: ${job_id}`, 'ok');
+      addLog(t('Job spuštěn: {id}', { id: job_id }), 'ok');
       setJob((prev) => ({ ...prev, status: 'running', jobId: job_id }));
       pollJob(job_id);
     } catch (err) {
       const msg = err.response?.data?.detail || err.message;
-      addLog('Chyba při spuštění: ' + msg, 'warn');
+      addLog(t('Chyba při spuštění: {msg}', { msg }), 'warn');
       setJob({ status: 'error', progress: 0, step: msg, jobId: null });
     }
   }, [files, settings, bbox, addLog, pollJob]);
 
   const handleCancel = useCallback(async () => {
     if (!job.jobId) return;
-    addLog('Ruším job...', 'info');
+    addLog(t('Ruším job...'), 'info');
     try {
       const data = await cancelJob(job.jobId);
       stopPolling();
-      setJob((prev) => ({ ...prev, status: data.status || 'cancelled', step: data.step || 'Zrušeno uživatelem.' }));
-      addLog('Job zrušen.', 'warn');
+      setJob((prev) => ({ ...prev, status: data.status || 'cancelled', step: data.step || t('Zrušeno uživatelem.') }));
+      addLog(t('Job zrušen.'), 'warn');
     } catch (err) {
       const msg = err.response?.data?.detail || err.message;
-      addLog('Zrušení se nezdařilo: ' + msg, 'warn');
+      addLog(t('Zrušení se nezdařilo: {msg}', { msg }), 'warn');
     }
   }, [job.jobId, addLog]);
 
   const handleCuzkComplete = useCallback((dmrPath, dmpPath, crs, mode) => {
     if (mode === 'server_path') {
       // Serverové cesty — nepotřebujeme File objekty
-      addLog(`DTM načteno: ${dmrPath.split('/').pop()}`, 'ok');
-      if (dmpPath) addLog(`DSM načteno: ${dmpPath.split('/').pop()}`, 'ok');
-      else addLog('DSM nedostupný (pipeline použije jen DTM)', 'warn');
+      addLog(t('DTM načteno: {name}', { name: dmrPath.split('/').pop() }), 'ok');
+      if (dmpPath) addLog(t('DSM načteno: {name}', { name: dmpPath.split('/').pop() }), 'ok');
+      else addLog(t('DSM nedostupný (pipeline použije jen DTM)'), 'warn');
       // Bez DSM nové oblasti nesmí zůstat DSM z předchozího stahování (jiná oblast)
       setFiles(prev => ({ ...prev, dtm: { serverPath: dmrPath, name: dmrPath.split('/').pop() }, dsm: dmpPath ? { serverPath: dmpPath, name: dmpPath.split('/').pop() } : null }));
     } else {
       // Fallback: File objekty (ruční upload)
-      addLog(`DTM načteno: ${dmrPath.name} (${(dmrPath.size / 1e6).toFixed(1)} MB)`, 'ok');
-      if (dmpPath) addLog(`DSM načteno: ${dmpPath.name} (${(dmpPath.size / 1e6).toFixed(1)} MB)`, 'ok');
-      else addLog('DSM nedostupný (pipeline použije jen DTM)', 'warn');
+      addLog(t('DTM načteno: {name}', { name: `${dmrPath.name} (${(dmrPath.size / 1e6).toFixed(1)} MB)` }), 'ok');
+      if (dmpPath) addLog(t('DSM načteno: {name}', { name: `${dmpPath.name} (${(dmpPath.size / 1e6).toFixed(1)} MB)` }), 'ok');
+      else addLog(t('DSM nedostupný (pipeline použije jen DTM)'), 'warn');
       setFiles(prev => ({ ...prev, dtm: dmrPath, dsm: dmpPath || prev.dsm }));
     }
     // CRS výstupu se bere z dat (backend čte hlavičku LAZ) — jen informace
-    if (crs) addLog(`Souřadnicový systém dat: ${crs}`, 'info');
+    if (crs) addLog(t('Souřadnicový systém dat: {crs}', { crs }), 'info');
   }, [addLog]);
 
   const canRun = Boolean(files.dtm);
@@ -270,16 +285,31 @@ export default function App() {
   const hasDsm = Boolean(files.dsm?.serverPath || (files.dsm && files.dsm.size > 0));
   const running = job.status === 'running' || job.status === 'queued';
 
-  let topStatus = 'Připraveno';
-  if (!hasDtm && !hasDsm) topStatus = 'Nahrajte DTM a DSM';
-  else if (!hasDtm) topStatus = 'Chybí DTM';
-  else if (!hasDsm) topStatus = 'Připraveno (bez DSM — bez vegetace)';
-  else if (job.status === 'queued') topStatus = job.queuePosition ? `Ve frontě — ${job.queuePosition}. v pořadí` : 'Ve frontě...';
-  else if (running) topStatus = 'Zpracovávám...';
-  else if (job.status === 'done') topStatus = 'Mapa vygenerována ✓';
-  else if (job.status === 'error') topStatus = 'Chyba!';
-  else if (job.status === 'cancelled') topStatus = 'Zrušeno';
-  else topStatus = 'Připraveno ke spuštění';
+  let topStatus;
+  if (!hasDtm && !hasDsm) topStatus = t('Nahrajte DTM a DSM');
+  else if (!hasDtm) topStatus = t('Chybí DTM');
+  else if (!hasDsm) topStatus = t('Připraveno (bez DSM — bez vegetace)');
+  else if (job.status === 'queued') topStatus = job.queuePosition ? t('Ve frontě — {n}. v pořadí', { n: job.queuePosition }) : t('Ve frontě...');
+  else if (running) topStatus = t('Zpracovávám...');
+  else if (job.status === 'done') topStatus = t('Mapa vygenerována ✓');
+  else if (job.status === 'error') topStatus = t('Chyba!');
+  else if (job.status === 'cancelled') topStatus = t('Zrušeno');
+  else topStatus = t('Připraveno ke spuštění');
+
+  // Hlášení chyb / zpětná vazba (formulář → GitHub issue)
+  const [feedback, setFeedback] = useState(null); // null = zavřeno, jinak { kind, context }
+  const openFeedback = useCallback((opts = {}) => setFeedback({ kind: opts.kind || 'bug', context: opts.context || null }), []);
+  const reportJobError = useCallback(() => {
+    openFeedback({
+      kind: 'job_error',
+      context: {
+        job_id: job.jobId || undefined,
+        error: job.error || job.step || undefined,
+        log: logLines.map((l) => `[${l.time}] ${l.msg}`),
+        bbox: bbox || undefined,
+      },
+    });
+  }, [openFeedback, job, logLines, bbox]);
 
   const { isMobile, isTablet } = useBreakpoint();
 
@@ -299,6 +329,7 @@ export default function App() {
       onBboxChange={setBbox}
       onCuzkComplete={handleCuzkComplete}
       onHelp={() => setShowHelp(true)}
+      onReport={openFeedback}
       isMobile={isMobile}
     />
   );
@@ -311,13 +342,19 @@ export default function App() {
       running={running}
       onRun={handleRun}
       onCancel={handleCancel}
+      onReportError={reportJobError}
       isMobile={isMobile}
     />
   );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
-      <Topbar status={topStatus} isMobile={isMobile} />
+      <Topbar
+        status={topStatus}
+        isMobile={isMobile}
+        onFeedback={() => openFeedback({ kind: 'bug' })}
+        onShowNews={() => setShowWhatsNew('history')}
+      />
 
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', minHeight: 0 }}>
         {isMobile ? (
@@ -341,8 +378,19 @@ export default function App() {
         )}
       </div>
 
-      {showHelp && <HelpModal onClose={handleHelpClose} isMobile={isMobile} />}
+      {showWhatsNew && (
+        <WhatsNewModal history={showWhatsNew === 'history'} onClose={() => setShowWhatsNew(false)} />
+      )}
+      {showHelp && !showWhatsNew && <HelpModal onClose={handleHelpClose} isMobile={isMobile} />}
       {showTour && !showHelp && <Tour onFinish={() => setShowTour(false)} isMobile={isMobile} />}
+      {feedback && (
+        <FeedbackModal
+          initialKind={feedback.kind}
+          context={feedback.context}
+          appVersion={APP_VERSION}
+          onClose={() => setFeedback(null)}
+        />
+      )}
     </div>
   );
 }

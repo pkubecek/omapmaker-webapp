@@ -10,6 +10,7 @@ _SSL_CTX = ssl.create_default_context()
 _SSL_CTX.check_hostname = False
 _SSL_CTX.verify_mode = ssl.CERT_NONE
 import os
+import shutil
 import zipfile
 import urllib.request
 import urllib.error
@@ -25,14 +26,61 @@ CUZK_ATOM_DMR5G = "https://atom.cuzk.gov.cz/DMR5G-SJTSK/DMR5G-SJTSK.xml"
 CUZK_ATOM_DMP1G = "https://atom.cuzk.gov.cz/DMP1G-SJTSK/DMP1G-SJTSK.xml"
 CUZK_ATOM_DMPOK = "https://atom.cuzk.gov.cz/DMPOK-SJTSK-LAZ/DMPOK-SJTSK-LAZ.xml"
 
+# Mezipaměť stažených souborů pro lokální testovací prostředí (docker-compose).
+# V produkci proměnná není nastavená → vše se stahuje vždy znovu jako dřív.
+# Ukládá ATOM feedy i ZIP dlaždice podle URL; dlaždice ČÚZK se mění jen
+# výjimečně, takže pro testování je to v pořádku. Smazání = vyprázdnění cache.
+CACHE_DIR = os.environ.get("OMAPMAKER_DOWNLOAD_CACHE_DIR") or None
+
+
+def _cache_path(url: str) -> str | None:
+    if not CACHE_DIR:
+        return None
+    rel = url.split("://", 1)[-1].replace("?", "_").replace(":", "_")
+    return os.path.join(CACHE_DIR, *[p for p in rel.split("/") if p not in ("", ".", "..")])
+
+
+def _cache_store(url: str, data: bytes) -> None:
+    path = _cache_path(url)
+    if not path:
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.part{os.getpid()}"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)  # atomicky — nedokončený soubor se v cache nikdy neobjeví
+    except OSError as e:
+        print(f"[downloader] Cache: nelze uložit {url}: {e}")
+
+
+def _fetch(url: str, timeout: float) -> bytes:
+    """_urlopen_retry s mezipamětí (je-li zapnutá)."""
+    path = _cache_path(url)
+    if path and os.path.exists(path):
+        print(f"[downloader] Cache: {url.rsplit('/', 1)[-1]}")
+        with open(path, "rb") as f:
+            return f.read()
+    data = _urlopen_retry(url, timeout=timeout)
+    _cache_store(url, data)
+    return data
+
 
 def _parse_atom_feed_tiles(atom_url: str) -> list:
     """Parsuje ATOM feed a vrátí seznam (tile_id, sub_url, min_lat, min_lon, max_lat, max_lon)."""
     tiles = []
     try:
-        req = urllib.request.Request(atom_url, headers={"User-Agent": "OMapMaker/7"})
-        with urllib.request.urlopen(req, timeout=300, context=_SSL_CTX) as resp:
-            raw = resp.read()
+        cached = _cache_path(atom_url)
+        if cached and os.path.exists(cached):
+            print(f"[downloader] Cache: {atom_url.rsplit('/', 1)[-1]}")
+            with open(cached, "rb") as f:
+                raw = f.read()
+        else:
+            req = urllib.request.Request(atom_url, headers={"User-Agent": "OMapMaker/7"})
+            with urllib.request.urlopen(req, timeout=300, context=_SSL_CTX) as resp:
+                raw = resp.read()
+            ET.fromstring(raw)  # do cache jen platné XML
+            _cache_store(atom_url, raw)
         ns = {
             "atom": "http://www.w3.org/2005/Atom",
             "georss": "http://www.georss.org/georss",
@@ -90,7 +138,7 @@ def _urlopen_retry(url: str, timeout: float) -> bytes:
 def _get_download_url_from_subfeed(sub_feed_url: str) -> str | None:
     """Načte sub-feed dlaždice a vrátí URL ZIP souboru."""
     try:
-        raw = _urlopen_retry(sub_feed_url, timeout=15)
+        raw = _fetch(sub_feed_url, timeout=15)
         root_el = ET.fromstring(raw)
         for link_el in root_el.iter("{http://www.w3.org/2005/Atom}link"):
             href = link_el.get("href", "")
@@ -112,17 +160,36 @@ def _download_tile(tile_id: str, sub_url: str, dest_dir: str, file_list: list,
         return False
     name = tile_id.split("_")[-1] if "_" in tile_id else tile_id.replace("/", "_")
     zip_path = os.path.join(dest_dir, f"{name}.zip")
+    cached_zip = _cache_path(zip_url)
     try:
-        data = _urlopen_retry(zip_url, timeout=120)
-        with open(zip_path, "wb") as f:
-            f.write(data)
-        del data
+        if cached_zip and os.path.exists(cached_zip):
+            print(f"[downloader] Cache: {os.path.basename(cached_zip)}")
+            zip_path = cached_zip  # rozbalí se přímo z cache, nekopíruje se
+        else:
+            data = _urlopen_retry(zip_url, timeout=120)
+            with open(zip_path, "wb") as f:
+                f.write(data)
+            del data
         with zipfile.ZipFile(zip_path) as zf:
             for n2 in zf.namelist():
                 if n2.lower().endswith((".laz", ".las")):
                     zf.extract(n2, dest_dir)
                     file_list.append(os.path.join(dest_dir, n2))
-        os.remove(zip_path)
+        if zip_path == cached_zip:
+            pass  # už je v cache
+        elif cached_zip:
+            # ZIP je ověřeně v pořádku (rozbalil se) → přesunout do cache
+            # (shutil.move zvládne i přesun mezi disky/volumy; přes .part, ať je atomický)
+            try:
+                os.makedirs(os.path.dirname(cached_zip), exist_ok=True)
+                tmp = f"{cached_zip}.part{os.getpid()}"
+                shutil.move(zip_path, tmp)
+                os.replace(tmp, cached_zip)
+            except OSError as e:
+                print(f"[downloader] Cache: nelze uložit {name}: {e}")
+                os.remove(zip_path)
+        else:
+            os.remove(zip_path)
         print(f"[downloader] OK: {name}")
         if progress_cb:
             progress_cb(f"Staženo: {name}")

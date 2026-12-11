@@ -96,3 +96,41 @@ K dispozici jsou tři tlačítka ke stažení:
 - Data z ČÚZK jsou zdarma a pokrývají celé území ČR
 - Pokud zpracování skončí chybou, zkontrolujte v logu, jestli nejde o příliš velkou oblast nebo chybějící DSM data
 - Menší `interval vrstevnic` a vyšší `vyhlazení` obvykle dá hezčí výsledek pro členitější terén; pro rovinatější oblasti stačí hrubší interval
+
+---
+
+## Pro vývoj: lokální testovací prostředí
+
+Potřebujete jen [Docker Desktop](https://www.docker.com/products/docker-desktop/). V kořeni repozitáře spusťte:
+
+```
+docker compose up --build
+```
+
+- Aplikace: http://localhost:3000
+- API a dokumentace: http://localhost:8000/docs
+
+Backend běží ze stejného `backend/Dockerfile` jako produkce na Railway. Změny v `backend/app` a `frontend/src` se projeví hned bez restartu. `--build` je potřeba jen po změně `requirements.txt` nebo `package.json`. Zastavení: `docker compose down`.
+
+Stažené dlaždice z ČÚZK se lokálně ukládají do mezipaměti (Docker volume `download_cache`), takže opakované testy stejné oblasti nečekají na pomalé stahování. Vyprázdnění: `docker compose down` a pak `docker volume rm omapmaker-webapp_download_cache`. V produkci je mezipaměť vypnutá.
+
+Pozor: soubory se symboly (`backend/symbols*.xml`) nejsou do kontejneru namapované. Po jejich změně je potřeba `docker compose up --build`.
+
+### Hlášení chyb a zpětná vazba
+
+Formulář v aplikaci posílá hlášení na `POST /api/feedback` a backend z nich zakládá issues v GitHub repozitáři. Na Railway nastavte proměnné:
+
+- `GITHUB_FEEDBACK_TOKEN`: fine-grained token jen pro tento repozitář s oprávněním *Issues: Read and write*.
+- `GITHUB_FEEDBACK_REPO`: volitelné, výchozí `pkubecek/omapmaker-webapp`.
+
+Bez tokenu (třeba lokálně) se hlášení jen uloží jako JSON do `<OMAPMAKER_JOBS_DIR>/feedback/`. Repozitář je veřejný, proto formulář nesbírá e-mail ani jiný kontakt.
+
+### Překlady
+
+Texty rozhraní jsou česky přímo v kódu a anglické překlady jsou v `frontend/src/locales/en.js` (klíčem je český text). V komponentě se text obalí `t('…')` z `useT()`. Chybějící překlad se zobrazí česky a ve vývojovém režimu se vypíše do konzole.
+
+### Novinky ve verzích
+
+Novinky každé verze jsou v `RELEASES` v `frontend/src/components/WhatsNewModal.jsx`, nejnovější verze je první. Při vydání přidejte nový záznam na začátek seznamu a anglické texty do `en.js`. Číslo verze v horní liště se vezme z prvního záznamu. Okno s novinkami se pak každému vracejícímu se uživateli ukáže jednou. Starší verze zůstanou dostupné po kliknutí na číslo verze v horní liště.
+
+Doporučený postup aktualizace: změny dělat ve větvi `dev`, vyzkoušet lokálně a teprve potom sloučit do `main` (ta jde rovnou do produkce).

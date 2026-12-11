@@ -41,8 +41,12 @@ def _make_status_helpers(base_dir: str):
     def write_status(dl_id, data):
         p = status_path(dl_id)
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w") as f:
+        # Přes dočasný soubor + os.replace: souběžný read_status (polling
+        # z frontendu) jinak občas trefí zkrácený prázdný soubor → HTTP 500.
+        tmp = f"{p}.{threading.get_ident()}.tmp"
+        with open(tmp, "w") as f:
             json.dump(data, f)
+        os.replace(tmp, p)
 
     return read_status, write_status
 

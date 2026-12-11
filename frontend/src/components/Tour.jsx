@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useT } from '../i18n';
 
 /**
  * Průvodce rozhraním při první návštěvě.
@@ -112,6 +113,7 @@ const S = {
 };
 
 export default function Tour({ onFinish, isMobile }) {
+  const tr = useT();
   const [i, setI] = useState(0);
   const [rect, setRect] = useState(null);
   const [cardH, setCardH] = useState(170);
@@ -181,21 +183,21 @@ export default function Tour({ onFinish, isMobile }) {
       <div
         style={cardStyle}
         role="dialog"
-        aria-label={`Průvodce, krok ${i + 1} z ${STEPS.length}`}
+        aria-label={tr('Průvodce, krok {i} z {n}', { i: i + 1, n: STEPS.length })}
         ref={(el) => { if (el && Math.abs(el.offsetHeight - cardH) > 2) setCardH(el.offsetHeight); }}
       >
         <div style={S.bar} />
         <div style={S.inner}>
-          <div style={S.step}>KROK {i + 1} / {STEPS.length}</div>
-          <div style={S.title}>{step.title}</div>
-          <div style={S.text}>{step.text}</div>
+          <div style={S.step}>{tr('KROK')} {i + 1} / {STEPS.length}</div>
+          <div style={S.title}>{tr(step.title)}</div>
+          <div style={S.text}>{tr(step.text)}</div>
           <div style={S.footer}>
             <div style={S.dots}>
               {STEPS.map((_, n) => <span key={n} style={S.dot(n === i)} />)}
             </div>
-            {!last && <button style={S.skip} onClick={finish}>Přeskočit</button>}
-            {i > 0 && <button style={S.back} onClick={back}>Zpět</button>}
-            <button style={S.next} onClick={next} autoFocus>{last ? 'Hotovo' : 'Další →'}</button>
+            {!last && <button style={S.skip} onClick={finish}>{tr('Přeskočit')}</button>}
+            {i > 0 && <button style={S.back} onClick={back}>{tr('Zpět')}</button>}
+            <button style={S.next} onClick={next} autoFocus>{last ? tr('Hotovo') : tr('Další →')}</button>
           </div>
         </div>
       </div>

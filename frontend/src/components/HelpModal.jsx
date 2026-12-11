@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useT } from '../i18n';
 
 const STEPS = [
   {
@@ -117,6 +118,7 @@ const S = {
 };
 
 export default function HelpModal({ onClose }) {
+  const t = useT();
   const [dontShow, setDontShow] = useState(false);
 
   const handleClose = (startTour = false) => {
@@ -133,8 +135,8 @@ export default function HelpModal({ onClose }) {
           <div style={S.headerLeft}>
             <span style={S.dot} />
             <div>
-              <div style={S.title}>Jak na to?</div>
-              <div style={S.subtitle}>Generování map pro OB</div>
+              <div style={S.title}>{t('Jak na to?')}</div>
+              <div style={S.subtitle}>{t('Generování map pro OB')}</div>
             </div>
           </div>
           <button style={S.closeBtn} onClick={handleClose}>×</button>
@@ -146,17 +148,16 @@ export default function HelpModal({ onClose }) {
               <div style={S.step} key={i}>
                 <div style={S.stepIcon}>{step.icon}</div>
                 <div>
-                  <div style={S.stepNum}>KROK {i + 1}</div>
-                  <div style={S.stepTitle}>{step.title}</div>
-                  <div style={S.stepDesc}>{step.desc}</div>
+                  <div style={S.stepNum}>{t('KROK')} {i + 1}</div>
+                  <div style={S.stepTitle}>{t(step.title)}</div>
+                  <div style={S.stepDesc}>{t(step.desc)}</div>
                 </div>
               </div>
             ))}
           </div>
 
           <div style={S.tipBox}>
-            💡 <strong>Tip:</strong> Pro oblast 3×3 km počítejte s 8 minutami zpracování.
-            Větší oblasti se automaticky rozdělí na dlaždice.
+            💡 <strong>{t('Tip:')}</strong> {t('Pro oblast 3×3 km počítejte s 8 minutami zpracování. Větší oblasti se automaticky rozdělí na dlaždice.')}
           </div>
         </div>
 
@@ -167,16 +168,16 @@ export default function HelpModal({ onClose }) {
               checked={dontShow}
               onChange={(e) => setDontShow(e.target.checked)}
             />
-            Příště nezobrazovat
+            {t('Příště nezobrazovat')}
           </label>
-          <button style={S.tourBtn} onClick={() => handleClose(true)}>Prohlídka rozhraní</button>
+          <button style={S.tourBtn} onClick={() => handleClose(true)}>{t('Prohlídka rozhraní')}</button>
           <button
             style={S.startBtn}
             onClick={handleClose}
             onMouseEnter={(e) => e.currentTarget.style.background = 'var(--brand-gradient-hover)'}
             onMouseLeave={(e) => e.currentTarget.style.background = 'var(--brand-gradient)'}
           >
-            Začít →
+            {t('Začít →')}
           </button>
         </div>
       </div>

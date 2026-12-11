@@ -209,8 +209,10 @@ def download_auto(bbox, out_dir, dsm_type="DMPOK", group=None, progress_cb=None,
         raise RuntimeError("Žádný zdroj nevrátil DMR.")
     if len(results) == 1:
         k, r = results[0]
-        return {"dmr_path": r["dmr_path"], "dmp_path": r.get("dmp_path") or "",
-                "crs": r.get("crs") or f"EPSG:{target_epsg}"}
+        out = {"dmr_path": r["dmr_path"], "dmp_path": r.get("dmp_path") or "",
+               "crs": r.get("crs") or f"EPSG:{target_epsg}"}
+        _add_undergrowth(keys, bbox, out["dmr_path"], target_epsg, cb, cancel_check)
+        return out
 
     def default_epsg(k, r):
         if r.get("crs"):
@@ -239,5 +241,25 @@ def download_auto(bbox, out_dir, dsm_type="DMPOK", group=None, progress_cb=None,
     for k, _ in results:
         shutil.rmtree(os.path.join(out_dir, k), ignore_errors=True)
 
+    _add_undergrowth(keys, bbox, dmr_path, target_epsg, cb, cancel_check)
     cb("Hotovo — data spojena přes hranice.")
     return {"dmr_path": dmr_path, "dmp_path": dmp_path, "crs": f"EPSG:{target_epsg}"}
+
+
+def _add_undergrowth(keys, bbox, dmr_path, target_epsg, cb, cancel_check):
+    """Podrost z COPC mračen (Švýcarsko, Francie) → UNDERGROWTH.tif vedle DMR.
+    Polsko si ho spočítá samo v download_poland (má mračno už stažené)."""
+    from .undergrowth import COPC_SOURCES, UNDERGROWTH_FILENAME, build_for_bbox
+    copc_keys = [k for k in keys if k in COPC_SOURCES]
+    if not copc_keys:
+        return
+    try:
+        cb("Počítám podrost z mračna bodů...")
+        build_for_bbox(copc_keys, bbox,
+                       os.path.join(os.path.dirname(dmr_path), UNDERGROWTH_FILENAME),
+                       target_epsg, rs.bbox_bounds(target_epsg, bbox, MERGE_BUFFER_M),
+                       progress_cb=cb, cancel_check=cancel_check)
+    except DownloadCancelled:
+        raise
+    except Exception as e:
+        cb(f"Podrost se nepodařilo spočítat ({e}) — mapa bude bez něj.")
