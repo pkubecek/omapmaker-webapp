@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
+import { useT } from '../i18n';
 
 /**
  * SVG plátno s posunem a zoomem přes viewBox (zůstává vektorové a ostré
@@ -20,6 +21,7 @@ const btn = {
 };
 
 export default function MapCanvas({ contentWidth, contentHeight, background = '#faf8f2', resetKey, children }) {
+  const t = useT();
   const svgRef = useRef(null);
   const vb = useRef(null);
   const pointers = useRef(new Map());
@@ -134,9 +136,9 @@ export default function MapCanvas({ contentWidth, contentHeight, background = '#
         position: 'absolute', right: 12, bottom: 12, display: 'flex', flexDirection: 'column',
         borderRadius: 'var(--radius-md)', overflow: 'hidden', boxShadow: '0 2px 8px var(--shadow)',
       }}>
-        <button style={btn} onClick={() => zoomCenter(1.5)} title="Přiblížit">+</button>
-        <button style={btn} onClick={() => zoomCenter(1 / 1.5)} title="Oddálit">−</button>
-        <button style={{ ...btn, fontSize: 13 }} onClick={fit} title="Celá mapa">⤢</button>
+        <button style={btn} onClick={() => zoomCenter(1.5)} title={t('Přiblížit')}>+</button>
+        <button style={btn} onClick={() => zoomCenter(1 / 1.5)} title={t('Oddálit')}>−</button>
+        <button style={{ ...btn, fontSize: 13 }} onClick={fit} title={t('Celá mapa')}>⤢</button>
       </div>
     </div>
   );

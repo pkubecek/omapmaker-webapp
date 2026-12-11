@@ -195,6 +195,8 @@ def _plot_dashed_hatch(ax, gdf, style_props, zorder, scale: float = 10_000):
     hatch_color = style_props.pop("hatchcolor")
     hatch_width = style_props.pop("hatchwidth")
     hatch_style = style_props.pop("hatchstyle")
+    # úhel šrafy ve stupních od vodorovné (0 = bažiny, 90 = svislé pruhy podrostu 407/409)
+    hatch_angle = float(style_props.pop("hatchangle", 0) or 0)
     _strip_custom_keys(style_props)
     gdf.plot(ax=ax, zorder=zorder, **style_props)
     try:
@@ -203,15 +205,21 @@ def _plot_dashed_hatch(ax, gdf, style_props, zorder, scale: float = 10_000):
         all_geoms = gdf.geometry.buffer(0).unary_union
     if all_geoms.is_empty:
         return
-    minx, miny, maxx, maxy = all_geoms.bounds
     step = pt2m(hatch_distance, scale)
     if not step:
         return
+    # Šrafa se vždy počítá vodorovně v pootočeném prostoru a pak se otočí
+    # zpět; počátek otočení pevný (0, 0), ať na sebe sousední plochy navazují
+    from shapely import affinity
+    work = affinity.rotate(all_geoms, -hatch_angle, origin=(0, 0)) if hatch_angle else all_geoms
+    minx, miny, maxx, maxy = work.bounds
     y_coords = np.arange(np.floor(miny / step) * step, maxy, step)
     h_lines = [LineString([(minx, y), (maxx, y)]) for y in y_coords]
     if not h_lines:
         return
-    clipped = MultiLineString(h_lines).intersection(all_geoms)
+    clipped = MultiLineString(h_lines).intersection(work)
+    if hatch_angle and not clipped.is_empty:
+        clipped = affinity.rotate(clipped, hatch_angle, origin=(0, 0))
     if not clipped.is_empty:
         gpd.GeoSeries([clipped]).plot(
             ax=ax, color=hatch_color, linewidth=hatch_width,

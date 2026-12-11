@@ -209,3 +209,11 @@ export async function cancelAutoDownload(downloadId) {
   const res = await api.post(`/api/download/auto/${downloadId}/cancel`);
   return res.data;
 }
+// ---------------------------------------------------------------------------
+// Hlášení chyb a zpětná vazba (backend založí GitHub issue)
+// ---------------------------------------------------------------------------
+
+export async function sendFeedback(payload) {
+  const res = await api.post('/api/feedback', payload);
+  return res.data;
+}

@@ -926,6 +926,22 @@ def download_poland(
     else:
         cb("LiDAR nedostupný — DSM nebude k dispozici.")
 
+    # Podrost (ISOM 407/409) z plného mračna — vedle DMR, pipeline si ho najde sám
+    if dtm_files and use_lidar_point_cloud:
+        try:
+            from pyproj import Transformer as _Tr
+            from .undergrowth import from_laz_files, UNDERGROWTH_FILENAME
+            cb("Počítám podrost z mračna bodů...")
+            tr = _Tr.from_crs(4326, 2180, always_xy=True)
+            xs, ys = tr.transform([mn_lon, mx_lon, mn_lon, mx_lon], [mn_lat, mn_lat, mx_lat, mx_lat])
+            from_laz_files(dtm_files, os.path.join(out_dir, UNDERGROWTH_FILENAME), 2180,
+                           (min(xs) - 50, min(ys) - 50, max(xs) + 50, max(ys) + 50),
+                           default_epsg=2180, progress_cb=cb, cancel_check=cancel_check)
+        except DownloadCancelled:
+            raise
+        except Exception as e:
+            cb(f"Podrost se nepodařilo spočítat ({e}) — mapa bude bez něj.")
+
     cb("Hotovo!")
     return {
         "dmr_path": dtm_merged,

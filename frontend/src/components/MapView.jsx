@@ -5,6 +5,7 @@ import { startCuzkDownload, getCuzkStatus, cancelCuzkDownload, startPolandDownlo
   startItalyDownload, getItalyStatus, cancelItalyDownload,
   startAutoDownload, getAutoStatus, cancelAutoDownload } from '../api';
 import COVERAGE from './coverage';
+import { t as tr, useT, useLang } from '../i18n';
 
 // Tooltip styl pro country polygony
 if (typeof document !== 'undefined') {
@@ -154,6 +155,7 @@ const DATA_SOURCES = [
 ];
 
 function CountryDropdown({ country, disabled, onChange }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -190,7 +192,7 @@ function CountryDropdown({ country, disabled, onChange }) {
         }}
       >
         <span style={{ fontSize: 14 }}>{current.flag}</span>
-        <span>{current.label}</span>
+        <span>{t(current.label)}</span>
         {autoTag}
         <span style={{ marginLeft: 2, opacity: 0.5, fontSize: 9 }}>▾</span>
       </button>
@@ -238,15 +240,15 @@ function CountryDropdown({ country, disabled, onChange }) {
                   fontFamily: 'var(--mono)', fontSize: 11, fontWeight: 500,
                   color: src.available ? 'var(--text-primary)' : 'var(--text-muted)',
                 }}>
-                  {src.label}
+                  {t(src.label)}
                   {!src.available && (
                     <span style={{ marginLeft: 6, fontSize: 9, color: 'var(--text-muted)', fontWeight: 400 }}>
-                      připravujeme
+                      {t('připravujeme')}
                     </span>
                   )}
                 </div>
                 <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--mono)' }}>
-                  {src.sublabel}
+                  {t(src.sublabel)}
                 </div>
               </div>
               {src.key === country && (
@@ -260,7 +262,9 @@ function CountryDropdown({ country, disabled, onChange }) {
   );
 }
 
-export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, isMobile }) {
+export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, onReport, isMobile }) {
+  const t = useT();
+  const { lang } = useLang();
   const mapRef = useRef(null);
   const leafletRef = useRef(null);
   const rectRef = useRef(null);
@@ -329,15 +333,16 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
     const styleNoData  = { color: '#6b7280', weight: 0.6, opacity: 0.6, fillColor: '#6b7280', fillOpacity: 0.35, interactive: true };
 
     const entries = [
-      ...COVERAGE.available.map(e => ({ geometry: e.geometry, style: styleAvail, tooltip: `${e.flag} ${e.label} — data dostupná` })),
-      { geometry: COVERAGE.unavailable, style: styleNoData, tooltip: 'Pro tuto oblast nejsou dostupná výšková data (DMR/DMP)' },
+      ...COVERAGE.available.map(e => ({ geometry: e.geometry, style: styleAvail, tooltip: () => tr('{flag} {label} — data dostupná', { flag: e.flag, label: tr(e.label) }) })),
+      { geometry: COVERAGE.unavailable, style: styleNoData, tooltip: () => tr('Pro tuto oblast nejsou dostupná výšková data (DMR/DMP)') },
     ];
 
     entries.forEach(({ geometry, style, tooltip }) => {
       const layer = L.geoJSON(geometry, { style: () => style, interactive: !!tooltip });
       if (tooltip) {
-        layer.bindTooltip(tooltip, { sticky: true, className: 'map-country-tooltip' });
-        layer._tooltipContent = tooltip;  // ulož pro pozdější obnovení
+        layer.bindTooltip(tooltip(), { sticky: true, className: 'map-country-tooltip' });
+        layer._tooltipFn = tooltip;
+        layer._tooltipContent = tooltip();  // ulož pro pozdější obnovení
       }
       layer.addTo(map);
       layersRef.current.push(layer);
@@ -375,6 +380,17 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
       ).addTo(map);
     }
   }, [bbox]);
+
+  // Popisky oblastí v aktuálním jazyce
+  useEffect(() => {
+    const map = leafletRef.current;
+    if (!map || !map._countryLayers) return;
+    map._countryLayers.forEach((layer) => {
+      if (!layer._tooltipFn) return;
+      layer._tooltipContent = layer._tooltipFn();
+      if (layer.getTooltip()) layer.setTooltipContent(layer._tooltipContent);
+    });
+  }, [lang]);
 
   // Vypni tooltips při výběru oblasti (tool=select)
   useEffect(() => {
@@ -532,7 +548,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
     if (!bbox || cuzkState === 'downloading') return;
     setCuzkState('downloading');
     setCuzkProgress(5);
-    setCuzkMsg('Spouštím stahování...');
+    setCuzkMsg(tr('Spouštím stahování...'));
     cuzkCountryRef.current = 'cz';
 
     let dlId = null;
@@ -541,7 +557,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
       dlId = download_id;
       cuzkDlIdRef.current = dlId;
     } catch (err) {
-      setCuzkMsg(`Chyba: ${err.response?.data?.detail || err.message}`);
+      setCuzkMsg(tr('Chyba: {msg}', { msg: err.response?.data?.detail || err.message }));
       setCuzkState('error');
       return;
     }
@@ -557,20 +573,20 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
           clearInterval(poll);
           setCuzkState('done');
           setCuzkProgress(100);
-          setCuzkMsg('✓ Hotovo');
+          setCuzkMsg(tr('✓ Hotovo'));
           if (onCuzkComplete) onCuzkComplete(s.dmr_path, s.dmp_path, 'EPSG:5514', 'server_path');
         } else if (s.status === 'error') {
           clearInterval(poll);
-          setCuzkMsg(`Chyba: ${s.error || s.step}`);
+          setCuzkMsg(tr('Chyba: {msg}', { msg: s.error || s.step }));
           setCuzkState('error');
         } else if (s.status === 'cancelled') {
           clearInterval(poll);
-          setCuzkMsg('Zrušeno.');
+          setCuzkMsg(tr('Zrušeno.'));
           setCuzkState('idle');
         }
       } catch (pollErr) {
         clearInterval(poll);
-        setCuzkMsg(`Chyba připojení: ${pollErr.message}`);
+        setCuzkMsg(tr('Chyba připojení: {msg}', { msg: pollErr.message }));
         setCuzkState('error');
       }
     }, 3000);
@@ -582,7 +598,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
     if (!bbox || cuzkState === 'downloading') return;
     setCuzkState('downloading');
     setCuzkProgress(5);
-    setCuzkMsg('Spouštím stahování z GUGiK...');
+    setCuzkMsg(tr('Spouštím stahování z GUGiK...'));
     cuzkCountryRef.current = 'pl';
 
     let dlId = null;
@@ -591,7 +607,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
       dlId = download_id;
       cuzkDlIdRef.current = dlId;
     } catch (err) {
-      setCuzkMsg(`Chyba: ${err.response?.data?.detail || err.message}`);
+      setCuzkMsg(tr('Chyba: {msg}', { msg: err.response?.data?.detail || err.message }));
       setCuzkState('error');
       return;
     }
@@ -604,7 +620,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
 
         if (s.status === 'done') {
           clearInterval(poll);
-          setCuzkMsg('Hotovo!');
+          setCuzkMsg(tr('Hotovo!'));
           setCuzkState('done');
           setCuzkProgress(100);
           // Předej serverové cesty přímo — nepotřebujeme stahovat blob přes browser
@@ -614,16 +630,16 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
           if (onCuzkComplete) onCuzkComplete(dmrServerPath, dmpServerPath, crs, 'server_path');
         } else if (s.status === 'error') {
           clearInterval(poll);
-          setCuzkMsg(`Chyba: ${s.error || s.step}`);
+          setCuzkMsg(tr('Chyba: {msg}', { msg: s.error || s.step }));
           setCuzkState('error');
         } else if (s.status === 'cancelled') {
           clearInterval(poll);
-          setCuzkMsg('Zrušeno.');
+          setCuzkMsg(tr('Zrušeno.'));
           setCuzkState('idle');
         }
       } catch (pollErr) {
         clearInterval(poll);
-        setCuzkMsg(`Chyba připojení: ${pollErr.message}`);
+        setCuzkMsg(tr('Chyba připojení: {msg}', { msg: pollErr.message }));
         setCuzkState('error');
       }
     }, 3000);
@@ -635,7 +651,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
     if (!bbox || cuzkState === 'downloading') return;
     setCuzkState('downloading');
     setCuzkProgress(5);
-    setCuzkMsg('Spouštím stahování ze SITR...');
+    setCuzkMsg(tr('Spouštím stahování ze SITR...'));
     cuzkCountryRef.current = 'it';
 
     let dlId = null;
@@ -644,7 +660,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
       dlId = download_id;
       cuzkDlIdRef.current = dlId;
     } catch (err) {
-      setCuzkMsg(`Chyba: ${err.response?.data?.detail || err.message}`);
+      setCuzkMsg(tr('Chyba: {msg}', { msg: err.response?.data?.detail || err.message }));
       setCuzkState('error');
       return;
     }
@@ -657,7 +673,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
 
         if (s.status === 'done') {
           clearInterval(poll);
-          setCuzkMsg('Hotovo! (bez DSM — SITR ho nepublikuje)');
+          setCuzkMsg(tr('Hotovo! (bez DSM — SITR ho nepublikuje)'));
           setCuzkState('done');
           setCuzkProgress(100);
           const dmrServerPath = s.dmr_path;
@@ -666,16 +682,16 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
           if (onCuzkComplete) onCuzkComplete(dmrServerPath, null, crs, 'server_path');
         } else if (s.status === 'error') {
           clearInterval(poll);
-          setCuzkMsg(`Chyba: ${s.error || s.step}`);
+          setCuzkMsg(tr('Chyba: {msg}', { msg: s.error || s.step }));
           setCuzkState('error');
         } else if (s.status === 'cancelled') {
           clearInterval(poll);
-          setCuzkMsg('Zrušeno.');
+          setCuzkMsg(tr('Zrušeno.'));
           setCuzkState('idle');
         }
       } catch (pollErr) {
         clearInterval(poll);
-        setCuzkMsg(`Chyba připojení: ${pollErr.message}`);
+        setCuzkMsg(tr('Chyba připojení: {msg}', { msg: pollErr.message }));
         setCuzkState('error');
       }
     }, 3000);
@@ -687,7 +703,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
     if (!bbox || cuzkState === 'downloading') return;
     setCuzkState('downloading');
     setCuzkProgress(5);
-    setCuzkMsg('Hledám zdroje pro oblast...');
+    setCuzkMsg(tr('Hledám zdroje pro oblast...'));
     cuzkCountryRef.current = 'auto';
 
     let dlId = null;
@@ -696,7 +712,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
       dlId = download_id;
       cuzkDlIdRef.current = dlId;
     } catch (err) {
-      setCuzkMsg(`Chyba: ${err.response?.data?.detail || err.message}`);
+      setCuzkMsg(tr('Chyba: {msg}', { msg: err.response?.data?.detail || err.message }));
       setCuzkState('error');
       return;
     }
@@ -709,22 +725,22 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
 
         if (s.status === 'done') {
           clearInterval(poll);
-          setCuzkMsg(s.dmp_path ? 'Hotovo!' : 'Hotovo! (bez DSM)');
+          setCuzkMsg(s.dmp_path ? tr('Hotovo!') : tr('Hotovo! (bez DSM)'));
           setCuzkState('done');
           setCuzkProgress(100);
           if (onCuzkComplete) onCuzkComplete(s.dmr_path, s.dmp_path || null, s.crs, 'server_path');
         } else if (s.status === 'error') {
           clearInterval(poll);
-          setCuzkMsg(`Chyba: ${s.error || s.step}`);
+          setCuzkMsg(tr('Chyba: {msg}', { msg: s.error || s.step }));
           setCuzkState('error');
         } else if (s.status === 'cancelled') {
           clearInterval(poll);
-          setCuzkMsg('Zrušeno.');
+          setCuzkMsg(tr('Zrušeno.'));
           setCuzkState('idle');
         }
       } catch (pollErr) {
         clearInterval(poll);
-        setCuzkMsg(`Chyba připojení: ${pollErr.message}`);
+        setCuzkMsg(tr('Chyba připojení: {msg}', { msg: pollErr.message }));
         setCuzkState('error');
       }
     }, 3000);
@@ -743,7 +759,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
   const handleCancelDownload = useCallback(async () => {
     const dlId = cuzkDlIdRef.current;
     if (!dlId) return;
-    setCuzkMsg('Ruším stahování...');
+    setCuzkMsg(tr('Ruším stahování...'));
     try {
       if (cuzkCountryRef.current === 'cz') await cancelCuzkDownload(dlId);
       else if (cuzkCountryRef.current === 'pl') await cancelPolandDownload(dlId);
@@ -761,7 +777,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
     }
     setCuzkState('idle');
     setCuzkProgress(0);
-    setCuzkMsg('Zrušeno.');
+    setCuzkMsg(tr('Zrušeno.'));
   }, []);
 
   const bboxLabel = bbox
@@ -818,14 +834,14 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
           {/* CZ-specifické: výběr DSM typu */}
           {(country === 'cz' || country === 'auto') && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={S.cuzkLabel}>{country === 'auto' ? 'DSM (ČR):' : 'DSM:'}</span>
+              <span style={S.cuzkLabel}>{country === 'auto' ? t('DSM (ČR):') : 'DSM:'}</span>
               <select
                 style={S.cuzkSelect}
                 value={dsmType}
                 onChange={(e) => setDsmType(e.target.value)}
                 disabled={cuzkState === 'downloading'}
               >
-                <option value="DMPOK">DMP OK (doporučeno)</option>
+                <option value="DMPOK">{t('DMP OK (doporučeno)')}</option>
                 <option value="DMP1G">DMP 1G</option>
               </select>
             </div>
@@ -838,7 +854,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
 
           {/* IT-specifické: info */}
           {country === 'it' && (
-            <span style={{ ...S.cuzkLabel, fontStyle: 'italic' }}>DTM 2m · EPSG:25833 · bez DSM</span>
+            <span style={{ ...S.cuzkLabel, fontStyle: 'italic' }}>{t('DTM 2m · EPSG:25833 · bez DSM')}</span>
           )}
 
           {/* Rastrové zdroje: info */}
@@ -855,7 +871,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
             }} onClick={
               startDownload
             }>
-              ↓ Stáhnout DMR + DMP
+              ↓ {t('Stáhnout DMR + DMP')}
             </button>
           )}
 
@@ -867,13 +883,13 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
               <span style={{ ...S.cuzkMsg, whiteSpace: isMobile ? 'normal' : 'nowrap' }}>{cuzkMsg}</span>
               <button style={{ ...S.cuzkBtn, background: 'var(--text-secondary)' }}
                 onClick={handleCancelDownload}>
-                ✕ Zrušit
+                ✕ {t('Zrušit')}
               </button>
             </div>
           )}
 
           {cuzkState === 'done' && (
-            <span style={{ ...S.cuzkMsg, color: 'var(--forest)' }}>✓ Staženo</span>
+            <span style={{ ...S.cuzkMsg, color: 'var(--forest)' }}>✓ {t('Staženo')}</span>
           )}
 
           {cuzkState === 'error' && (
@@ -883,8 +899,25 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
                 onClick={
                   startDownload
                 }>
-                Zkusit znovu
+                {t('Zkusit znovu')}
               </button>
+              {onReport && (
+                <button
+                  style={{ ...S.cuzkBtn, background: 'none', color: 'var(--rock)', border: '0.5px solid var(--rock)' }}
+                  onClick={() => onReport({
+                    kind: 'job_error',
+                    context: {
+                      download_id: cuzkDlIdRef.current || undefined,
+                      download_kind: { cz: 'cuzk', pl: 'poland', auto: 'auto' }[cuzkCountryRef.current],
+                      error: cuzkMsg,
+                      bbox: bbox || undefined,
+                      log: [`source=${country}`, `dsm=${dsmType}`, cuzkMsg],
+                    },
+                  })}
+                >
+                  ⚠ {t('Nahlásit chybu')}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -899,13 +932,13 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
           <button
             style={{ ...S.toolCtrlBtn, ...(tool === 'pan' ? S.toolCtrlBtnActive : {}) }}
             onClick={() => setTool('pan')}
-          >{isMobile ? '✋' : '✋ Posun'}</button>
+          >{isMobile ? '✋' : `✋ ${t('Posun')}`}</button>
           <button
             data-tour="select"
             className={!selectClicked ? 'select-pulse' : ''}
             style={{ ...S.toolCtrlBtn, ...(tool === 'select' ? S.toolCtrlBtnActive : {}) }}
             onClick={() => { setTool('select'); setSelectClicked(true); }}
-          >{isMobile ? '⬜' : '⬜ Výběr oblasti'}</button>
+          >{isMobile ? '⬜' : `⬜ ${t('Výběr oblasti')}`}</button>
         </div>
 
         {/* Podklad, zoom a nápověda — jeden svislý sloupec vpravo nahoře, bez ruční pixelové matematiky */}
@@ -914,7 +947,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
             <button
               style={{ ...S.baseLayerBtn, ...(baseLayer === 'mapriot' ? S.baseLayerBtnActive : {}) }}
               onClick={() => setBaseLayer('mapriot')}
-            >{isMobile ? '🗺️' : '🗺️ Mapa'}</button>
+            >{isMobile ? '🗺️' : `🗺️ ${t('Mapa')}`}</button>
             {/* Basic OSM basemap
             <button
               style={{ ...S.baseLayerBtn, ...(baseLayer === 'osm' ? S.baseLayerBtnActive : {}) }}
@@ -924,7 +957,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
             <button
               style={{ ...S.baseLayerBtn, ...(baseLayer === 'ortofoto' ? S.baseLayerBtnActive : {}) }}
               onClick={() => setBaseLayer('ortofoto')}
-            >{isMobile ? '🛰️' : '🛰️ Ortofoto'}</button>
+            >{isMobile ? '🛰️' : `🛰️ ${t('Ortofoto')}`}</button>
             
           </div>
 
@@ -938,15 +971,15 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
             className={!helpClicked ? 'select-pulse' : ''}
             style={S.helpBtn}
             onClick={() => { setHelpClicked(true); onHelp(); }}
-            title="Jak na to?"
+            title={t('Jak na to?')}
           >?</button>
         </div>
 
         {tool === 'pan' && !bbox && (
-          <div style={S.hint}>Vyberte oblast – nástroj Výběr oblasti</div>
+          <div style={S.hint}>{t('Vyberte oblast – nástroj Výběr oblasti')}</div>
         )}
         {tool === 'select' && !bbox && (
-          <div style={S.hint}>Táhněte myší pro výběr oblasti — pak stáhněte data a ta se sama nahrají jako vstupní</div>
+          <div style={S.hint}>{t('Táhněte myší pro výběr oblasti — pak stáhněte data a ta se sama nahrají jako vstupní')}</div>
         )}
 
         {/* Externí odkazy — plovoucí nad mapou, vlevo dole */}
@@ -956,7 +989,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
             target="_blank"
             rel="noopener noreferrer"
             style={S.linkBtn}
-            title="GitHub — zdrojový kód"
+            title={t('GitHub — zdrojový kód')}
           >
             <img src="https://github.com/favicon.ico" alt="GitHub" width="25" height="25" className="icon-invert-dark" />
           </a>
@@ -965,9 +998,9 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, is
             target="_blank"
             rel="noopener noreferrer"
             style={S.linkBtn}
-            title="Mapový portál ČSOS"
+            title={t('Mapový portál ČSOS')}
           >
-            <img src="https://mapy.ceskyorientak.cz/favicon.ico" alt="Mapový portál ČSOS" width="25" height="25" />
+            <img src="https://mapy.ceskyorientak.cz/favicon.ico" alt={t('Mapový portál ČSOS')} width="25" height="25" />
           </a>
         </div>
       </div>

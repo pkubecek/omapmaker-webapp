@@ -51,7 +51,7 @@ def pt2m(pt, scale=10_000):
 def _generate_contours_for_levels(padded_grid, levels, transform_info, clip_geom):
     """Vrátí GeoDataFrame liniových vrstevnic pro dané výšky."""
     min_x, min_y, px_step_x, px_step_y, pad = transform_info
-    lines = []
+    lines, elevs = [], []
     for level in levels:
         contours = measure.find_contours(padded_grid, level)
         for contour in contours:
@@ -59,9 +59,11 @@ def _generate_contours_for_levels(padded_grid, levels, transform_info, clip_geom
             y_coords = min_y + (contour[:, 1] - pad) * px_step_y
             if len(x_coords) > 2:
                 lines.append(LineString(np.column_stack((x_coords, y_coords))))
+                elevs.append(float(level))
     if not lines:
-        return gpd.GeoDataFrame(geometry=[], crs=None)
-    gdf = gpd.GeoDataFrame(geometry=lines)
+        return gpd.GeoDataFrame({"elev": []}, geometry=[], crs=None)
+    # elev = výška vrstevnice; potřebuje ji find_slope_lines (prohlubeň vs. kupa)
+    gdf = gpd.GeoDataFrame({"elev": elevs}, geometry=lines)
     if clip_geom is not None:
         try:
             gdf = gpd.clip(gdf, clip_geom)
@@ -203,6 +205,101 @@ def generate_contour_layers(grid_x, grid_y, dmr_grid, clip_polygon=None,
 
 
 # ---------------------------------------------------------------------------
+# Spádovky (ISOM 101.1 / 103.1)
+# ---------------------------------------------------------------------------
+
+SLOPE_TICK_MM = 0.47          # délka spádovky na mapě (OOM ISOM 2017-2: 101.1 i 103.1)
+SLOPE_MIN_DIAMETER_MM = 1.0   # menší uzavřené prohlubně spádovku nedostanou (na mapě)
+
+
+def find_slope_lines(contour_layers: dict, grid_x, grid_y, dem, scale=10_000,
+                     min_diameter_m: float = 5.0) -> gpd.GeoDataFrame:
+    """
+    Spádovky jen tam, kde jsou potřeba: na uzavřených vrstevnicích, uvnitř
+    kterých je terén NIŽŠÍ (jáma) — bez nich se taková vrstevnice čte jako
+    kupa. Na kopcích, svazích a otevřených vrstevnicích se nekreslí.
+
+    - jen nejvnitřnější uzavřená vrstevnice jámy (vnější kruhy pak čtenář
+      odvodí sám), přes všechny vrstvy base/major/minor
+    - jen jámy větší než `min_diameter_m` a než SLOPE_MIN_DIAMETER_MM na mapě
+      (menší pokrývá bodový symbol prohlubně 111)
+    - 1–3 čárky podle obvodu, kolmo na vrstevnici, směrem dovnitř (po spádu)
+
+    `dem` = grid, ze kterého se vrstevnice kreslily (stejný tvar jako grid_x).
+    Vrací GeoDataFrame krátkých úseček se sloupcem `layer` (base/major/minor).
+    """
+    from matplotlib.path import Path as MplPath
+    from shapely.strtree import STRtree
+
+    min_diam = max(float(min_diameter_m or 0), SLOPE_MIN_DIAMETER_MM / 1000 * scale)
+    tick_len = SLOPE_TICK_MM / 1000 * scale
+
+    xs = grid_x[:, 0]
+    ys = grid_y[0, :]
+    valid = np.isfinite(dem) & (dem > 0)
+
+    pits = []   # (polygon, layer_key, ring)
+    for layer_key in ("base", "major", "minor"):
+        gdf = contour_layers.get(layer_key)
+        if gdf is None or gdf.empty or "elev" not in gdf.columns:
+            continue
+        for ring, elev in zip(gdf.geometry, gdf["elev"]):
+            if ring is None or ring.geom_type != "LineString" or not ring.is_closed:
+                continue  # otevřená/oříznutá vrstevnice — směr spádu je z okolí jasný
+            poly = Polygon(ring.coords)
+            if not poly.is_valid:
+                poly = poly.buffer(0)
+            if poly.is_empty or 2 * np.sqrt(poly.area / np.pi) < min_diam:
+                continue
+            # Je uvnitř terén níž než vrstevnice? (buňky gridu uvnitř polygonu)
+            x0, y0, x1, y1 = poly.bounds
+            ix = np.where((xs >= x0) & (xs <= x1))[0]
+            iy = np.where((ys >= y0) & (ys <= y1))[0]
+            if ix.size == 0 or iy.size == 0:
+                continue
+            sub_x, sub_y = np.meshgrid(xs[ix], ys[iy], indexing="ij")
+            inside = MplPath(np.asarray(ring.coords)).contains_points(
+                np.column_stack((sub_x.ravel(), sub_y.ravel()))).reshape(sub_x.shape)
+            sub = dem[np.ix_(ix, iy)]
+            vals = sub[inside & valid[np.ix_(ix, iy)]]
+            if vals.size < 4 or np.mean(vals) >= elev:
+                continue
+            pits.append((poly, layer_key, ring))
+
+    if not pits:
+        return gpd.GeoDataFrame({"layer": []}, geometry=[])
+
+    # Nejvnitřnější: vyřadit jámu, která obsahuje jinou (menší) jámu
+    polys = [p for p, _, _ in pits]
+    tree = STRtree(polys)
+    ticks, layers = [], []
+    for i, (poly, layer_key, ring) in enumerate(pits):
+        inner = [j for j in tree.query(poly, predicate="contains") if j != i]
+        if any(polys[j].area < poly.area for j in inner):
+            continue
+        perim_mm = ring.length / scale * 1000
+        n = 1 if perim_mm < 12 else (2 if perim_mm < 30 else 3)
+        L = ring.length
+        for k in range(n):
+            s = (k + 0.5) / n * L
+            p = ring.interpolate(s)
+            a = ring.interpolate((s - 0.5) % L)
+            b = ring.interpolate((s + 0.5) % L)
+            tx, ty = b.x - a.x, b.y - a.y
+            norm = np.hypot(tx, ty)
+            if norm == 0:
+                continue
+            nx, ny = -ty / norm, tx / norm
+            # normála musí mířit dovnitř jámy (po spádu)
+            if not poly.contains(Point(p.x + nx * 0.5, p.y + ny * 0.5)):
+                nx, ny = -nx, -ny
+            ticks.append(LineString([(p.x, p.y), (p.x + nx * tick_len, p.y + ny * tick_len)]))
+            layers.append(layer_key)
+
+    return gpd.GeoDataFrame({"layer": layers}, geometry=ticks)
+
+
+# ---------------------------------------------------------------------------
 # Map figure setup
 # ---------------------------------------------------------------------------
 
@@ -334,6 +431,8 @@ def render_map(
     collector=None,
     selected_codes: set | None = None,
     gdf_ortho=None,
+    slope_lines=None,
+    gdf_undergrowth=None,
 ) -> dict:
     """
     Sestaví matplotlib mapu a uloží ji jako PNG + world file.
@@ -426,6 +525,22 @@ def render_map(
         except Exception as e:
             print(f"[renderer] Chyba ortofoto ploch: {e}")
 
+    # Podrost (šrafy 407/409) — nad plochami vegetace, pod vším ostatním
+    if (layer_visibility.get("vegetation", True) and gdf_undergrowth is not None
+            and not gdf_undergrowth.empty):
+        _cb("Kreslím podrost...")
+        try:
+            ug_cl = gpd.clip(gdf_undergrowth, clip_box_map)
+            for class_name, sym_key, zo in [("Podrost_pomaly", "sym407", 1.7),
+                                             ("Podrost_chuze", "sym409", 1.71)]:
+                if selected_codes is not None and _oom_isom_code(sym_key) not in selected_codes:
+                    continue
+                sub = ug_cl[ug_cl["class_name"] == class_name]
+                if not sub.empty:
+                    plot_symbol(ax, sym_key, sub, zo, sym_library, current_crs, scale=scale)
+        except Exception as e:
+            print(f"[renderer] Chyba podrostu: {e}")
+
     # Skály
     if layer_visibility.get("rocks", True):
         if gdf_rocks is not None and not gdf_rocks.empty and (selected_codes is None or "201" in selected_codes):
@@ -452,6 +567,15 @@ def render_map(
             gdf_c = contour_layers.get(layer_key)
             if gdf_c is not None and not gdf_c.empty:
                 plot_symbol(ax, sym_key, gdf_c, zo, sym_library, current_crs, scale=scale)
+
+        # Spádovky (jámy) — stejná barva a tloušťka jako vrstevnice, ke které patří
+        if slope_lines is not None and not slope_lines.empty:
+            for sym_key, layers in [("sym101", ("base", "major")), ("sym103", ("minor",))]:
+                if selected_codes is not None and _oom_isom_code(sym_key) not in selected_codes:
+                    continue
+                sub = slope_lines[slope_lines["layer"].isin(layers)]
+                if not sub.empty:
+                    plot_symbol(ax, sym_key, sub, 50, sym_library, current_crs, scale=scale)
 
     # Terénní mikrotvary
     if layer_visibility.get("contours", True):

@@ -1,0 +1,54 @@
+# Lokální testovací prostředí OMapMakeru
+#
+#   docker compose up --build      → frontend http://localhost:3000
+#                                     backend  http://localhost:8000/docs
+#   docker compose down            → zastavení
+#
+# Backend se staví ze stejného Dockerfile jako na Railway. Kód backendu
+# i frontendu je namapovaný z disku, takže změny se projeví hned bez
+# rebuildu (backend se sám restartuje, frontend se přenačte v prohlížeči).
+# Rebuild (--build) je potřeba jen po změně requirements.txt / package.json.
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      OMAPMAKER_JOBS_DIR: /data/jobs
+      MAX_CONCURRENT_JOBS: "2"
+      # Stažené dlaždice ČÚZK a ATOM feedy se ukládají sem a příště se
+      # neberou ze sítě. Vyprázdnění: docker volume rm omapmaker-webapp_download_cache
+      OMAPMAKER_DOWNLOAD_CACHE_DIR: /data/cache
+      # Docker na Windows nepropaguje události o změně souborů → polling
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ./backend/app:/app/app
+      - jobs:/data/jobs
+      - download_cache:/data/cache
+    command: >
+      uvicorn app.main:app --host 0.0.0.0 --port 8000
+      --reload --reload-dir /app/app
+
+  frontend:
+    image: node:20
+    working_dir: /app
+    ports:
+      - "3000:3000"
+    environment:
+      REACT_APP_API_URL: http://localhost:8000
+      WATCHPACK_POLLING: "true"
+      BROWSER: none
+    volumes:
+      - ./frontend:/app
+      - node_modules:/app/node_modules
+    # npm ci neprojde — package-lock.json není v souladu s package.json.
+    # --no-save: nainstaluje jako Vercel, ale lock file v repu nepřepisuje.
+    command: sh -c "npm install --no-save && npm start"
+    depends_on:
+      - backend
+
+volumes:
+  jobs:
+  download_cache:
+  node_modules:

@@ -291,7 +291,7 @@
 
     <!-- 407: Vegetation – slow running, good visibility (vertical green lines) -->
     <symbol id="sym407" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" hatchcolor="#0e990e" hatchdistance="2.52" hatchwidth="0.36" hatchstyle="solid" />
+        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" hatchcolor="#3dff17" hatchdistance="2.52" hatchwidth="0.36" hatchstyle="solid" hatchangle="90" />
     </symbol>
 
     <!-- 408: Vegetation – walk (green 60%) -->
@@ -306,7 +306,7 @@
 
     <!-- 409: Vegetation – walk, good visibility (denser vertical lines) -->
     <symbol id="sym409" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" hatchcolor="#0e990e" hatchdistance="1.26" hatchwidth="0.42" hatchstyle="solid" />
+        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" hatchcolor="#3dff17" hatchdistance="1.26" hatchwidth="0.42" hatchstyle="solid" hatchangle="90" />
     </symbol>
 
     <!-- 410: Vegetation – fight (green 100%) -->

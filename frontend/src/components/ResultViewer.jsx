@@ -3,6 +3,7 @@ import MapCanvas from './MapCanvas';
 import LayerSelector from './LayerSelector';
 import { useVectorElements, MAP_PAPER } from './VectorPreview';
 import { downloadFile } from '../api';
+import { useT } from '../i18n';
 
 const S = {
   overlay: {
@@ -79,6 +80,7 @@ export default function ResultViewer({
   onClose, isMobile, vectorData, vectorsLoading, symbolColors,
   selectedCodes, onSelectedChange, pngUrl, gpkgUrl, onRenderCustom, exporting,
 }) {
+  const t = useT();
   const [mode, setMode] = useState(vectorData ? 'vectors' : 'png');
   const hasFilter = selectedCodes !== null;
   const { elements, width, height } = useVectorElements(vectorData, selectedCodes, symbolColors);
@@ -106,7 +108,7 @@ export default function ResultViewer({
       await downloadFile(url, filename);
     } catch (err) {
       console.error('Stažení selhalo', err);
-      setDlError(err.message || 'Stažení selhalo');
+      setDlError(err.message || t('Stažení selhalo'));
     } finally {
       setDlBusy(null);
     }
@@ -132,12 +134,12 @@ export default function ResultViewer({
         {elements}
       </MapCanvas>
     ) : (
-      <div style={S.center}>{vectorsLoading ? 'Načítám vektorová data…' : 'Vektorová data nejsou k dispozici'}</div>
+      <div style={S.center}>{vectorsLoading ? t('Načítám vektorová data…') : t('Vektorová data nejsou k dispozici')}</div>
     );
   } else if (!imgSize) {
-    mapContent = <div style={S.center}>Načítám PNG…</div>;
+    mapContent = <div style={S.center}>{t('Načítám PNG…')}</div>;
   } else if (imgSize.error) {
-    mapContent = <div style={S.center}>PNG se nepodařilo načíst</div>;
+    mapContent = <div style={S.center}>{t('PNG se nepodařilo načíst')}</div>;
   } else {
     mapContent = (
       <MapCanvas contentWidth={imgSize.w} contentHeight={imgSize.h} background="#e9ecec" resetKey={pngUrl}>
@@ -148,23 +150,23 @@ export default function ResultViewer({
 
   return (
     <div style={S.overlay} onClick={onClose}>
-      <div style={modalStyle} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Výsledná mapa">
+      <div style={modalStyle} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t('Výsledná mapa')}>
         <div style={S.header}>
-          <div style={S.title}>Výsledná mapa</div>
+          <div style={S.title}>{t('Výsledná mapa')}</div>
           <div style={S.seg}>
             <button
               style={{ ...S.segBtn, ...(mode === 'vectors' ? S.segBtnActive : {}) }}
               onClick={() => setMode('vectors')}
               disabled={!vectorData}
-              title="Vektorový náhled — vrstvy jde zapínat a vypínat"
+              title={t('Vektorový náhled — vrstvy jde zapínat a vypínat')}
             >Vektor</button>
             <button
               style={{ ...S.segBtn, ...(mode === 'png' ? S.segBtnActive : {}) }}
               onClick={() => setMode('png')}
-              title="PNG s plnou ISOM psecifikací"
+              title={t('PNG s plnou ISOM specifikací')}
             >PNG</button>
           </div>
-          <button style={S.close} onClick={onClose} title="Zavřít (Esc)">×</button>
+          <button style={S.close} onClick={onClose} title={t('Zavřít (Esc)')}>×</button>
         </div>
 
         <div style={bodyStyle}>
@@ -183,8 +185,8 @@ export default function ResultViewer({
                 />
                 <div style={S.hint}>
                   {mode === 'png'
-                    ? 'PNG ukazuje vyrenderovaný stav. Změny vrstev se do něj promítnou po „Vyrenderovat PNG“.'
-                    : 'Vektorový náhled je zjednodušený — plný znakový klíč je v PNG.'}
+                    ? t('PNG ukazuje vyrenderovaný stav. Změny vrstev se do něj promítnou po „Vyrenderovat PNG“.')
+                    : t('Vektorový náhled je zjednodušený — plný znakový klíč je v PNG.')}
                 </div>
               </div>
             )}
@@ -194,23 +196,23 @@ export default function ResultViewer({
               {hasFilter && (
                 <button style={{ ...S.btn, ...S.btnPrimary, opacity: exporting ? 0.6 : 1 }}
                   onClick={handleRender} disabled={exporting}>
-                  {exporting ? '⏳ Renderuji výběr…' : '⚙ Vyrenderovat PNG s vybranými vrstvami'}
+                  {exporting ? `⏳ ${t('Renderuji výběr…')}` : `⚙ ${t('Vyrenderovat PNG s vybranými vrstvami')}`}
                 </button>
               )}
               <a style={{ ...S.btn, ...(hasFilter ? {} : S.btnPrimary) }} href={pngUrl} download="OMap.png"
                 onClick={handleDownload(pngUrl, 'OMap.png')}>
-                ↓ Stáhnout PNG
+                ↓ {t('Stáhnout PNG')}
               </a>
               {hasFilter && selectedCodes.size === 0 ? (
                 <span style={{ ...S.btn, opacity: 0.4, cursor: 'not-allowed' }}
-                  title="Není zapnutá žádná vrstva">
+                  title={t('Není zapnutá žádná vrstva')}>
                   ↓ Exportovat GPKG pro OOM
                 </span>
               ) : (
                 <a style={S.btn} href={gpkgUrl} download="OMap.gpkg"
                   onClick={handleDownload(gpkgUrl, 'OMap.gpkg')}
-                  title={hasFilter ? 'Exportují se jen zapnuté vrstvy' : undefined}>
-                  {dlBusy === 'OMap.gpkg' ? '⏳ Připravuji GPKG…' : `↓ Exportovat GPKG pro OOM${hasFilter ? ' (výběr)' : ''}`}
+                  title={hasFilter ? t('Exportují se jen zapnuté vrstvy') : undefined}>
+                  {dlBusy === 'OMap.gpkg' ? `⏳ ${t('Připravuji GPKG…')}` : `↓ ${t('Exportovat GPKG pro OOM')}${hasFilter ? ` (${t('výběr')})` : ''}`}
                 </a>
               )}
               {dlError && (

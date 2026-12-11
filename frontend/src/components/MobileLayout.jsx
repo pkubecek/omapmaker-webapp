@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useT } from '../i18n';
 
 const TABS = [
   { key: 'settings', label: 'Nastavení', icon: '⚙' },
@@ -57,6 +58,7 @@ const S = {
 };
 
 export default function MobileLayout({ settingsPane, mapPane, outputPane }) {
+  const tr = useT();
   const [tab, setTab] = useState('map');
 
   return (
@@ -68,10 +70,10 @@ export default function MobileLayout({ settingsPane, mapPane, outputPane }) {
       </div>
 
       <nav style={S.tabBar}>
-        {TABS.map(t => (
+        {TABS.map((t) => (
           <button key={t.key} style={S.tab(tab === t.key)} onClick={() => setTab(t.key)}>
             <span style={S.tabIcon}>{t.icon}</span>
-            {t.label}
+            {tr(t.label)}
           </button>
         ))}
       </nav>

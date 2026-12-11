@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getPngUrl, getPreviewUrl, getGpkgUrl, getVectorsUrl, getColorsUrl, renderCustomPng, downloadFile } from '../api';
 import ResultViewer from './ResultViewer';
+import { t as tr, useT } from '../i18n';
 
 const S = {
   panel: {
@@ -223,7 +224,7 @@ function DlBtn({ href, download, disabled, primary, onClick, children }) {
       await downloadFile(href, download);
     } catch (err) {
       console.error('Stažení selhalo', err);
-      setError(err.message || 'Stažení selhalo');
+      setError(err.message || tr('Stažení selhalo'));
     } finally {
       setBusy(false);
     }
@@ -239,7 +240,7 @@ function DlBtn({ href, download, disabled, primary, onClick, children }) {
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
       >
-        {busy ? '⏳ Stahuji…' : children}
+        {busy ? `⏳ ${tr('Stahuji…')}` : children}
       </a>
       {error && (
         <div style={{ fontSize: 11, color: 'var(--danger, #c0392b)', margin: '-2px 0 6px' }}>
@@ -264,7 +265,7 @@ const STATUS_LABELS = {
 function formatEta(seconds) {
   if (seconds == null || !isFinite(seconds) || seconds < 0) return null;
   const s = Math.round(seconds);
-  if (s <= 0) return 'chvilku';
+  if (s <= 0) return tr('chvilku');
   if (s < 60) return `~${s} s`;
   const min = Math.floor(s / 60);
   const sec = s % 60;
@@ -323,7 +324,7 @@ function CancelBtn({ onClick }) {
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      title="Zrušit job"
+      title={tr('Zrušit job')}
       style={{ ...S.cancelBtn, ...(hovered ? S.cancelBtnHover : {}) }}
     >
       ✕
@@ -331,7 +332,8 @@ function CancelBtn({ onClick }) {
   );
 }
 
-export default function OutputPanel({ job, logLines, canRun, running, onRun, onCancel, isMobile }) {
+export default function OutputPanel({ job, logLines, canRun, running, onRun, onCancel, onReportError, isMobile }) {
+  const t = useT();
   const logRef = useRef(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const autoOpenedFor = useRef(null); // jobId, pro který se okno už automaticky otevřelo
@@ -407,26 +409,26 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
       {/* Generovat mapu */}
       <div data-tour="run" style={{ padding: '12px 16px', borderBottom: '0.5px solid var(--panel-border)' }}>
         <RunBtn disabled={!canRun || running} onClick={onRun}>
-          {isQueued ? '⏳ Čekám ve frontě...' : running ? '⏳ Zpracovávám...' : '▶ Generovat mapu'}
+          {isQueued ? `⏳ ${t('Čekám ve frontě...')}` : running ? `⏳ ${t('Zpracovávám...')}` : `▶ ${t('Generovat mapu')}`}
         </RunBtn>
         {!canRun && !running && (
           <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--mono)', marginTop: 5, textAlign: 'center' }}>
-            Nahrajte DMR a DMP
+            {t('Nahrajte DMR a DMP')}
           </div>
         )}
       </div>
 
       {/* Progress */}
       <div style={S.section}>
-        <div style={S.sectionLabel}>Průběh zpracování</div>
+        <div style={S.sectionLabel}>{t('Průběh zpracování')}</div>
         <div style={S.progressHeader}>
           <span style={S.progressTitle}>
-            {isQueued && queuePosition ? `Ve frontě — ${queuePosition}. v pořadí` : (STATUS_LABELS[status] || status)}
+            {isQueued && queuePosition ? t('Ve frontě — {n}. v pořadí', { n: queuePosition }) : (STATUS_LABELS[status] ? t(STATUS_LABELS[status]) : status)}
           </span>
           <span style={S.progressPctGroup}>
             {etaSeconds != null && (
               <span style={{ ...S.progressEta, color: etaColor(etaSeconds) }}>
-                zbývá {formatEta(etaSeconds)}
+                {t('zbývá {eta}', { eta: formatEta(etaSeconds) })}
               </span>
             )}
             <span style={S.progressPct}>{status === 'idle' ? '—' : `${Math.round(progress)}%`}</span>
@@ -448,17 +450,30 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
         </div>
         <div style={S.stepText}>
           {status === 'idle'
-            ? 'Nahrajte DMR a DMP, pak klikněte Generovat mapu'
+            ? t('Nahrajte DMR a DMP, pak klikněte Generovat mapu')
             : step || '—'}
         </div>
+        {isError && onReportError && (
+          <button
+            onClick={onReportError}
+            style={{
+              marginTop: 10, width: '100%', padding: '7px 0',
+              borderRadius: 'var(--radius-md)', border: '0.5px solid #c96a3a',
+              background: 'none', color: '#c96a3a', cursor: 'pointer',
+              fontSize: 12, fontFamily: 'var(--sans)', fontWeight: 600,
+            }}
+          >
+            ⚠ {t('Nahlásit chybu')}
+          </button>
+        )}
       </div>
 
       {/* Log */}
       <div style={S.section}>
-        <div style={S.sectionLabel}>Log</div>
+        <div style={S.sectionLabel}>{t('Log')}</div>
         <div style={S.logWrap} ref={logRef}>
           {logLines.length === 0 && (
-            <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>Zde se zobrazí průběh...</span>
+            <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>{t('Zde se zobrazí průběh...')}</span>
           )}
           {logLines.map((line, i) => (
             <div style={S.logLine} key={i}>
@@ -473,19 +488,19 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
 
       {/* Output */}
       <div data-tour="output" style={S.outputSection}>
-        <div style={S.sectionLabel}>Výstup</div>
+        <div style={S.sectionLabel}>{t('Výstup')}</div>
 
         <div
           style={{ ...S.previewWrap, cursor: isDone && jobId ? 'zoom-in' : 'default' }}
           onClick={() => isDone && jobId && setViewerOpen(true)}
-          title={isDone && jobId ? 'Otevřít výslednou mapu s vrstvami' : undefined}
+          title={isDone && jobId ? t('Otevřít výslednou mapu s vrstvami') : undefined}
         >
           {isDone && jobId ? (
             <>
               <img
                 style={S.previewImg}
                 src={customPngUrl || getPreviewUrl(jobId)}
-                alt="Náhled vygenerované mapy"
+                alt={t('Náhled vygenerované mapy')}
                 onError={(e) => { e.target.style.display = 'none'; }}
               />
               <div style={{
@@ -498,7 +513,7 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
             <div style={S.previewPlaceholder}>
               <div style={S.placeholderIcon}>🗺</div>
               <div style={S.placeholderText}>
-                {isError ? 'Zpracování selhalo' : isCancelled ? 'Job byl zrušen' : 'Výsledná mapa se zobrazí zde'}
+                {isError ? t('Zpracování selhalo') : isCancelled ? t('Job byl zrušen') : t('Výsledná mapa se zobrazí zde')}
               </div>
             </div>
           )}
@@ -506,7 +521,7 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
 
         {isDone && jobId && (
           <DlBtn onClick={() => setViewerOpen(true)} primary>
-            🗺 Otevřít mapu a vrstvy
+            🗺 {t('Otevřít mapu a vrstvy')}
           </DlBtn>
         )}
 
@@ -528,22 +543,22 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
 
         <DlBtn href={isDone && jobId ? currentPngUrl : undefined}
           download="OMap.png" disabled={!isDone}>
-          ↓ Stáhnout mapu v PNG
+          ↓ {t('Stáhnout mapu v PNG')}
         </DlBtn>
 
         <DlBtn href={isDone && jobId && !noLayersSelected ? getGpkgUrl(jobId, selectedCodes) : undefined}
           download="OMap.gpkg" disabled={!isDone || noLayersSelected}>
-          ↓ Exportovat GPKG pro OpenOrienteerinMapper
+          ↓ {t('Exportovat GPKG pro OpenOrienteeringMapper')}
         </DlBtn>
 
         <DlBtn href={`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/api/crt/OMapMaker-OpenOrienteeringMapper_10_000.crt`}
           download="OMapMaker-OpenOrienteeringMapper.crt">
-          ↓ Stáhnout CRT pro ISOM 2017-2
+          ↓ {t('Stáhnout CRT pro ISOM 2017-2')}
         </DlBtn>
 
         <DlBtn href={`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/api/crt/OMapMaker-OpenOrienteeringMapper_4_000.crt`}
           download="OMapMaker-OpenOrienteeringMapper.crt">
-          ↓ Stáhnout CRT pro ISSprOM 2019-2
+          ↓ {t('Stáhnout CRT pro ISSprOM 2019-2')}
         </DlBtn>
       </div>
     </div>

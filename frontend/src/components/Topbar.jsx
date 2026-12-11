@@ -1,5 +1,7 @@
 import React from 'react';
 import { useTheme } from '../theme';
+import { APP_VERSION } from './WhatsNewModal';
+import { useLang, useT } from '../i18n';
 
 const styles = {
   bar: {
@@ -31,6 +33,12 @@ const styles = {
     flexShrink: 0,
   },
   version: { opacity: 0.35, fontWeight: 400 },
+  versionBtn: {
+    opacity: 0.45, fontWeight: 400, fontSize: 'inherit', fontFamily: 'inherit',
+    color: 'inherit', background: 'none', border: 'none', padding: '2px 4px',
+    cursor: 'pointer', textDecoration: 'underline dotted', textUnderlineOffset: 3,
+    transition: 'opacity 0.15s',
+  },
   status: { fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'var(--mono)' },
   actions: { display: 'flex', gap: 8 },
   btn: {
@@ -74,23 +82,57 @@ const styles = {
   },
 };
 
-export default function Topbar({ status, isMobile }) {
+export default function Topbar({ status, isMobile, onFeedback, onShowNews }) {
   const { theme, toggle } = useTheme();
+  const { lang, setLang } = useLang();
+  const t = useT();
   const dark = theme === 'dark';
+  const nextLang = lang === 'cs' ? 'en' : 'cs';
   return (
     <div style={styles.bar}>
       <div style={styles.brand}>
         <img src={`${process.env.PUBLIC_URL}/logo64.png`} alt="" style={styles.logo} />
         OMapMaker
-        <span style={styles.version}></span>
+        {onShowNews ? (
+          <button
+            style={styles.versionBtn}
+            onClick={onShowNews}
+            title={t('Novinky a historie verzí')}
+            aria-label={t('Novinky a historie verzí')}
+            onMouseEnter={(e) => { e.currentTarget.style.opacity = 0.8; }}
+            onMouseLeave={(e) => { e.currentTarget.style.opacity = 0.45; }}
+          >
+            v{APP_VERSION}
+          </button>
+        ) : (
+          <span style={styles.version}>v{APP_VERSION}</span>
+        )}
       </div>
       <div style={styles.right}>
         {!isMobile && <span style={styles.status}>{status}</span>}
+        {onFeedback && (
+          <button
+            style={isMobile ? styles.themeBtn : styles.btn}
+            onClick={onFeedback}
+            title={t('Nahlásit chybu nebo poslat nápad')}
+            aria-label={t('Nahlásit chybu nebo poslat nápad')}
+          >
+            {isMobile ? '✉' : <>✉ {t('Zpětná vazba')}</>}
+          </button>
+        )}
+        <button
+          style={{ ...styles.themeBtn, fontSize: 11, fontWeight: 600, fontFamily: 'var(--mono)' }}
+          onClick={() => setLang(nextLang)}
+          title={nextLang === 'en' ? 'Switch to English' : 'Přepnout do češtiny'}
+          aria-label={nextLang === 'en' ? 'Switch to English' : 'Přepnout do češtiny'}
+        >
+          {nextLang === 'cs' ? 'CZ' : 'EN'}
+        </button>
         <button
           style={styles.themeBtn}
           onClick={toggle}
-          title={dark ? 'Přepnout na světlý režim' : 'Přepnout na tmavý režim'}
-          aria-label={dark ? 'Přepnout na světlý režim' : 'Přepnout na tmavý režim'}
+          title={dark ? t('Přepnout na světlý režim') : t('Přepnout na tmavý režim')}
+          aria-label={dark ? t('Přepnout na světlý režim') : t('Přepnout na tmavý režim')}
         >
           {dark ? '☀' : '☾'}
         </button>

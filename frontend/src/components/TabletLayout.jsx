@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTheme } from '../theme';
+import { useT } from '../i18n';
 
 const styles = {
   bar: {
@@ -74,6 +75,7 @@ const styles = {
 };
 
 export default function Topbar() {
+  const t = useT();
   const { theme, toggle } = useTheme();
   const dark = theme === 'dark';
   return (
@@ -87,8 +89,8 @@ export default function Topbar() {
         <button
           style={styles.themeBtn}
           onClick={toggle}
-          title={dark ? 'Přepnout na světlý režim' : 'Přepnout na tmavý režim'}
-          aria-label={dark ? 'Přepnout na světlý režim' : 'Přepnout na tmavý režim'}
+          title={dark ? t('Přepnout na světlý režim') : t('Přepnout na tmavý režim')}
+          aria-label={dark ? t('Přepnout na světlý režim') : t('Přepnout na tmavý režim')}
         >
           {dark ? '☀' : '☾'}
         </button>
