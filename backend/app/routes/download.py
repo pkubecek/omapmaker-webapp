@@ -105,7 +105,7 @@ class AutoRequest(BaseModel):
 
 # Limit velikosti oblasti — velký výběr (desítky dlaždic DMP) vyčerpá RAM
 # celého kontejneru. Stejné přiblížení výpočtu jako ve frontendu (MapView.jsx).
-MAX_BBOX_SIDE_KM = float(os.environ.get("MAX_BBOX_SIDE_KM", "5"))
+MAX_BBOX_SIDE_KM = float(os.environ.get("MAX_BBOX_SIDE_KM", "7"))
 
 
 def _check_bbox_size(b: "BboxModel"):

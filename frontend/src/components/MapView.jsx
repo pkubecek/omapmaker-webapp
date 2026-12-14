@@ -8,7 +8,7 @@ import COVERAGE from './coverage';
 import { t as tr, useT, useLang } from '../i18n';
 
 // Max. strana vybrané oblasti (km) — stejný limit hlídá backend (MAX_BBOX_SIDE_KM v routes/download.py)
-const MAX_BBOX_SIDE_KM = 5;
+const MAX_BBOX_SIDE_KM = 7;
 
 // Tooltip styl pro country polygony
 if (typeof document !== 'undefined') {
