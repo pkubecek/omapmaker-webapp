@@ -7,6 +7,9 @@ import { startCuzkDownload, getCuzkStatus, cancelCuzkDownload, startPolandDownlo
 import COVERAGE from './coverage';
 import { t as tr, useT, useLang } from '../i18n';
 
+// Max. strana vybrané oblasti (km) — stejný limit hlídá backend (MAX_BBOX_SIDE_KM v routes/download.py)
+const MAX_BBOX_SIDE_KM = 7;
+
 // Tooltip styl pro country polygony
 if (typeof document !== 'undefined') {
   const s = document.createElement('style');
@@ -749,6 +752,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
 
   // Spuštění stahování podle zvoleného zdroje
   const startDownload = () => (
+    bboxTooBig ? undefined :
     country === 'cz' ? handleCuzkDownload() :
     country === 'pl' ? handlePolandDownload() :
     country === 'it' ? handleItalyDownload() :
@@ -786,6 +790,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
 
   const kmLat = bbox ? ((bbox.max_lat - bbox.min_lat) * 111).toFixed(1) : null;
   const kmLon = bbox ? ((bbox.max_lon - bbox.min_lon) * 111 * Math.cos((bbox.min_lat + bbox.max_lat) / 2 * Math.PI / 180)).toFixed(1) : null;
+  const bboxTooBig = Boolean(bbox) && (Number(kmLat) > MAX_BBOX_SIDE_KM || Number(kmLon) > MAX_BBOX_SIDE_KM);
 
   return (
     <div style={S.wrap}>
@@ -862,13 +867,21 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
             <span style={{ ...S.cuzkLabel, fontStyle: 'italic' }}>DMR + DMP · 1m · max 25 km²</span>
           )}
 
+          {/* Příliš velká oblast — stahování je zablokované */}
+          {bboxTooBig && cuzkState !== 'downloading' && (
+            <span style={{ ...S.cuzkMsg, color: 'var(--rock)', whiteSpace: isMobile ? 'normal' : 'nowrap' }}>
+              {t('Oblast je příliš velká ({w} × {h} km), max. {max} × {max} km', { w: kmLon, h: kmLat, max: MAX_BBOX_SIDE_KM })}
+            </span>
+          )}
+
           {/* Tlačítko stáhnout */}
           {cuzkState === 'idle' && (
             <button style={{
               ...S.cuzkBtn,
               width: isMobile ? '100%' : 'auto',
               padding: isMobile ? '8px 12px' : '5px 12px',
-            }} onClick={
+              ...(bboxTooBig ? { opacity: 0.4, cursor: 'not-allowed' } : {}),
+            }} disabled={bboxTooBig} onClick={
               startDownload
             }>
               ↓ {t('Stáhnout DMR + DMP')}
@@ -895,7 +908,9 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
           {cuzkState === 'error' && (
             <>
               <span style={{ ...S.cuzkMsg, color: 'var(--rock)' }}>{cuzkMsg}</span>
-              <button style={{ ...S.cuzkBtn, background: 'var(--text-secondary)' }}
+              <button style={{ ...S.cuzkBtn, background: 'var(--text-secondary)',
+                ...(bboxTooBig ? { opacity: 0.4, cursor: 'not-allowed' } : {}) }}
+                disabled={bboxTooBig}
                 onClick={
                   startDownload
                 }>
