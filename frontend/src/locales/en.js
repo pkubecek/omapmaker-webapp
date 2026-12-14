@@ -166,6 +166,7 @@ const EN = {
   'DMP OK (doporučeno)': 'DMP OK (recommended)',
   'DTM 2m · EPSG:25833 · bez DSM': 'DTM 2m · EPSG:25833 · no DSM',
   'Stáhnout DMR + DMP': 'Download DTM + DSM',
+  'Oblast je příliš velká ({w} × {h} km), max. {max} × {max} km': 'Area too large ({w} × {h} km), max {max} × {max} km',
   'Staženo': 'Downloaded',
   'Zkusit znovu': 'Try again',
   'Spouštím stahování...': 'Starting download...',

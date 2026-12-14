@@ -5,6 +5,7 @@ import os
 import uuid
 import json
 import shutil
+import math
 import threading
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
@@ -102,6 +103,22 @@ class AutoRequest(BaseModel):
     group: str | None = None   # None = všechny zdroje v oblasti, jinak např. "de"
 
 
+# Limit velikosti oblasti — velký výběr (desítky dlaždic DMP) vyčerpá RAM
+# celého kontejneru. Stejné přiblížení výpočtu jako ve frontendu (MapView.jsx).
+MAX_BBOX_SIDE_KM = float(os.environ.get("MAX_BBOX_SIDE_KM", "5"))
+
+
+def _check_bbox_size(b: "BboxModel"):
+    h_km = (b.max_lat - b.min_lat) * 111
+    w_km = (b.max_lon - b.min_lon) * 111 * math.cos(math.radians((b.min_lat + b.max_lat) / 2))
+    if w_km > MAX_BBOX_SIDE_KM + 0.05 or h_km > MAX_BBOX_SIDE_KM + 0.05:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Vybraná oblast je příliš velká ({w_km:.1f} × {h_km:.1f} km). "
+                   f"Maximum je {MAX_BBOX_SIDE_KM:g} × {MAX_BBOX_SIDE_KM:g} km.",
+        )
+
+
 # ---------------------------------------------------------------------------
 # Generic background runner
 # ---------------------------------------------------------------------------
@@ -184,6 +201,7 @@ def _file_response(read_fn, dl_id, field, label):
 
 @router.post("/download/cuzk")
 async def start_cuzk_download(req: CuzkRequest):
+    _check_bbox_size(req.bbox)
     dl_id = str(uuid.uuid4())[:8]
     out_dir = os.path.join(JOBS_BASE, "cuzk", dl_id)
     os.makedirs(out_dir, exist_ok=True)
@@ -222,6 +240,7 @@ async def cancel_cuzk_download(dl_id: str):
 
 @router.post("/download/poland")
 async def start_poland_download(req: PolandRequest):
+    _check_bbox_size(req.bbox)
     dl_id = str(uuid.uuid4())[:8]
     out_dir = os.path.join(JOBS_BASE, "poland", dl_id)
     os.makedirs(out_dir, exist_ok=True)
@@ -261,6 +280,7 @@ async def cancel_poland_download(dl_id: str):
 
 @router.post("/download/austria")
 async def start_austria_download(req: AustriaRequest):
+    _check_bbox_size(req.bbox)
     dl_id = str(uuid.uuid4())[:8]
     out_dir = os.path.join(JOBS_BASE, "austria", dl_id)
     os.makedirs(out_dir, exist_ok=True)
@@ -293,6 +313,7 @@ async def get_austria_dmp(dl_id: str):
 
 @router.post("/download/italy")
 async def start_italy_download(req: ItalyRequest):
+    _check_bbox_size(req.bbox)
     dl_id = str(uuid.uuid4())[:8]
     out_dir = os.path.join(JOBS_BASE, "italy", dl_id)
     os.makedirs(out_dir, exist_ok=True)
@@ -335,6 +356,7 @@ async def get_sources(min_lat: float, min_lon: float, max_lat: float, max_lon: f
 
 @router.post("/download/auto")
 async def start_auto_download(req: AutoRequest):
+    _check_bbox_size(req.bbox)
     dl_id = str(uuid.uuid4())[:8]
     out_dir = os.path.join(JOBS_BASE, "auto", dl_id)
     os.makedirs(out_dir, exist_ok=True)
