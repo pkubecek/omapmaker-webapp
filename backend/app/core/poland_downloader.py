@@ -26,6 +26,7 @@ LiDAR point cloudy (alternativa k NMT):
 Výstupní CRS dat: EPSG:2180 (PL-2000 PUWG 1992 / GRS80)
 """
 import os
+import shutil
 import ssl
 import zipfile
 import urllib.request
@@ -35,6 +36,7 @@ import numpy as np
 from pyproj import CRS, Transformer
 
 from .cancellation import DownloadCancelled
+from .laz_thin import CellMeanLazWriter, cell_size
 
 _SSL_CTX = ssl.create_default_context()
 _SSL_CTX.check_hostname = False
@@ -391,7 +393,7 @@ def _download_file(url: str, dest_path: str, progress_cb=None) -> bool:
         req = urllib.request.Request(url, headers=_HEADERS)
         with urllib.request.urlopen(req, timeout=300, context=_SSL_CTX) as r, \
              open(dest_path, "wb") as f:
-            f.write(r.read())
+            shutil.copyfileobj(r, f, 1024 * 1024)
         return True
     except Exception as e:
         if progress_cb:
@@ -569,7 +571,8 @@ def _merge_laz_epsg2180(input_paths: list, output_path: str,
                 print(f"[pl_downloader] Detekce os ({os.path.basename(path)}) selhala: {e}")
             return None
 
-        with laspy.open(output_path, mode="w", header=out_header) as out_fh:
+        cell = cell_size("dtm", (ce1 - ce0) * (cn1 - cn0) / 1e6)
+        with CellMeanLazWriter(output_path, out_header, "dtm", cell) as out_fh:
             for path in input_paths:
                 if progress_cb:
                     progress_cb(f"  Mergování: {os.path.basename(path)}")
@@ -595,14 +598,10 @@ def _merge_laz_epsg2180(input_paths: list, output_path: str,
                         if not np.any(m):
                             continue
                         cx, cy, cz, cc = cx[m], cy[m], cz[m], cc[m]
-                        out_chunk = laspy.ScaleAwarePointRecord.zeros(len(cx), header=out_header)
-                        out_chunk.x = cx
-                        out_chunk.y = cy
-                        out_chunk.z = cz
-                        out_chunk.classification = cc
-                        out_fh.write_points(out_chunk)
+                        out_fh.write(cx, cy, cz, cc)
                         total_written += len(cx)
-                        del cx, cy, cz, cc, out_chunk
+                        del cx, cy, cz, cc
+                out_fh.end_source()
                 gc.collect()
 
         if total_written == 0:
@@ -696,7 +695,8 @@ def _merge_laz_dsm_epsg2180(input_paths: list, output_path: str,
                 print(f"[pl_downloader] DSM detekce os ({os.path.basename(path)}) selhala: {e}")
             return None
 
-        with laspy.open(output_path, mode="w", header=out_header) as out_fh:
+        cell = cell_size("dsm", (ce1 - ce0) * (cn1 - cn0) / 1e6)
+        with CellMeanLazWriter(output_path, out_header, "dsm", cell) as out_fh:
             for path in input_paths:
                 if progress_cb:
                     progress_cb(f"  DSM merge: {os.path.basename(path)}")
@@ -724,14 +724,10 @@ def _merge_laz_dsm_epsg2180(input_paths: list, output_path: str,
                         if not np.any(m):
                             continue
                         cx, cy, cz, cc = cx[m], cy[m], cz[m], cc[m]
-                        out_chunk = laspy.ScaleAwarePointRecord.zeros(len(cx), header=out_header)
-                        out_chunk.x = cx
-                        out_chunk.y = cy
-                        out_chunk.z = cz
-                        out_chunk.classification = cc
-                        out_fh.write_points(out_chunk)
+                        out_fh.write(cx, cy, cz, cc)
                         total_written += len(cx)
-                        del cx, cy, cz, cc, out_chunk
+                        del cx, cy, cz, cc
+                out_fh.end_source()
                 gc.collect()
 
         print(f"[pl_downloader] DSM merge: {total_written:,} bodů → {os.path.basename(output_path)}")
@@ -941,6 +937,9 @@ def download_poland(
             raise
         except Exception as e:
             cb(f"Podrost se nepodařilo spočítat ({e}) — mapa bude bez něj.")
+
+    # Surové dlaždice už nejsou potřeba (největší soubory na disku)
+    shutil.rmtree(dtm_raw_dir, ignore_errors=True)
 
     cb("Hotovo!")
     return {

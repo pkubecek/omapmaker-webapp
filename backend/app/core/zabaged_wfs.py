@@ -21,6 +21,7 @@ ZABAGED_LAYERS = {
     "OsamelyBalvanSkalaSkalniSuk":   10,   # Osamělý balvan, skála, skalní suk
     "VstupDoJeskyne":                11,   # Vstup do jeskyně
     "SkupinaBalvanu_b":              12,   # Skupina balvanů (bod)
+    "SkupinaBalvanu_l":              13,   # Skupina balvanů (linie)
     "StupenSraz":                    95,   # Stupeň, sráz
     "RokleVymol":                    94,   # Rokle, výmol
     "SkalniUtvary":                  130,  # Skalní útvary

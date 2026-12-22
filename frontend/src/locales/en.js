@@ -307,6 +307,23 @@ const EN = {
   'Verze': 'Version',
   'Rozumím': 'Got it',
   'KDE TO FUNGUJE': 'WHERE IT WORKS',
+  'Kupky, prohlubně a jámy': 'Knolls, depressions and pits',
+  'Malé tvary terénu se teď hledají podle výšky nad okolním svahem, takže se najdou i na svahu, kde je dřívější verze přehlížela. Prohlubně se strmými stěnami se kreslí jako jáma (112). Tvary těsně u cest, vody a budov se vynechávají — bývají to náspy a výkopy.':
+    'Small landforms are now detected by their height relative to the surrounding slope, so they are also found on hillsides, where the previous version missed them. Depressions with steep sides are drawn as pits (112). Features right next to roads, water and buildings are left out — they are usually embankments and cuttings.',
+  'Česká výšková data jsou řídká: tvary kolem jednoho metru se v nich často ztrácejí a některé nálezy mohou být plané. Berte je jako tipy k ověření v terénu.':
+    'Czech elevation data is sparse: features around one metre high are often lost in it, and some detections may be false. Treat them as hints to check in the field.',
+  'Erozní rýhy': 'Erosion gullies',
+  'Zářezy ve svahu hluboké aspoň 1 m a dlouhé aspoň 30 m se nově kreslí jako erozní rýha (107). Najdete je v PNG i v GPKG pro OOMapper a vypínají se spolu s vrstevnicemi. Ve sprintovém měřítku 1:4 000 se nekreslí.':
+    'Cuts in the slope at least 1 m deep and 30 m long are now drawn as erosion gullies (107). You’ll find them in the PNG and in the GPKG for OOMapper, and they are switched off together with the contours. They are not drawn at the 1:4 000 sprint scale.',
+  'Méně zbytečných pomocných vrstevnic': 'Fewer unnecessary form lines',
+  'Pomocné vrstevnice (103) se kreslí jen tam, kde opravdu upřesňují tvar terénu, a ne jako další vrstevnice po celém svahu. Mapa je čitelnější a blíž pravidlům ISOM 2017-2.':
+    'Form lines (103) are drawn only where they really add to the shape of the terrain, not as extra contours across the whole slope. The map is easier to read and closer to the ISOM 2017-2 rules.',
+  'Přesnější vegetace': 'More accurate vegetation',
+  'Výchozí hranice výšky porostu jsou nově 8 a 14 m (dříve 6 a 12 m) — vyšly tak při srovnání se skutečnou mapou pro orientační běh. Vlastní hodnoty si můžete dál nastavit v parametrech.':
+    'The default vegetation height limits are now 8 and 14 m (previously 6 and 12 m), based on a comparison with a real orienteering map. You can still set your own values in the parameters.',
+  'Stahování a velké oblasti': 'Downloads and large areas',
+  'Vybrat můžete oblast do 7 × 7 km. Velké oblasti si zachovají víc detailů, protože se data už neředí náhodně. Dlaždice z ČÚZK se stahují po dvou naráz. Ze ZABAGED se nově berou i liniové skupiny balvanů (207).':
+    'You can select an area of up to 7 × 7 km. Large areas keep more detail because the data is no longer thinned at random. ČÚZK tiles are downloaded two at a time. Linear boulder clusters (207) are now taken from ZABAGED as well.',
   'Spádovky ve velkých prohlubních': 'Slope lines in large depressions',
   'Ve velkých uzavřených prohlubních, kde z vrstevnic nejde poznat, jestli jde o jámu, nebo o kopec, se teď automaticky kreslí spádovky — krátké čárky na vrstevnici směrem dolů. Jen tam, kde jsou potřeba: na nejvnitřnější vrstevnici prohlubně. Najdete je v PNG i v GPKG pro OOMapper.':
     'In large closed depressions, where the contours alone don’t show whether it is a pit or a hill, slope lines are now drawn automatically — short ticks on the contour pointing downhill. Only where needed: on the innermost contour of the depression. You’ll find them in the PNG and in the GPKG for OOMapper.',

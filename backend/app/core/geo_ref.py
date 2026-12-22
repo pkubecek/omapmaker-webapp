@@ -107,3 +107,12 @@ def magnetic_north_rotation(crs, lon: float, lat: float, when: date | None = Non
     decl = magnetic_declination(lon, lat, when)
     tn = true_north_azimuth(crs, lon, lat)
     return tn + decl, decl, tn
+
+
+def isom_scale(scale: float) -> float:
+    """Měřítko, ve kterém platí rozměry z normy (mm na mapě → metry v terénu).
+
+    ISOM 2017-2 je pro 1:15 000 a větší měřítka jsou jeho zvětšenina, takže
+    minimální rozměry v terénu zůstávají stejné. Sprint (ISSprOM) má vlastní
+    rozměry přímo pro 1:4 000."""
+    return scale if scale <= 5_000 else 15_000

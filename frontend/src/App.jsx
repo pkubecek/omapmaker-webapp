@@ -23,12 +23,12 @@ const DEFAULT_SETTINGS = {
   slopeThreshold: '45',
   bin1: '1',
   bin2: '2',
-  bin3: '6',
-  bin4: '12',
+  bin3: '8',
+  bin4: '14',
   // Prohlubně
   depMinDiameter: '2',
-  depMaxDiameter: '5',
-  depMinDepth: '0.7',
+  depMaxDiameter: '10',
+  depMinDepth: '0.5',
   // Kupky
   knoMinDiameter: '1.5',
   knoMaxDiameter: '10',

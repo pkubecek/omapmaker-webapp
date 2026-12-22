@@ -1,170 +1,25 @@
 """
 processor.py — zpracování bodových mračen, interpolace DTM/DSM,
-klasifikace vegetace, vektorizace skal, terénní mikrotvary.
+klasifikace vegetace, vektorizace skal. Malé tvary reliéfu: microrelief.py.
 Přepsáno z OMapMaker_v7.py bez tkinter závislostí.
 """
 import os
-import tempfile
 import numpy as np
 import laspy
 import rasterio
 import rasterio.features
 import rasterio.transform
 from rasterio.enums import Resampling
-from rasterio.transform import from_bounds
 from scipy.interpolate import griddata
 from scipy.ndimage import (
-    binary_dilation, binary_erosion, gaussian_filter, label,
-    find_objects, minimum_filter, binary_opening, binary_closing,
+    binary_erosion, gaussian_filter, binary_opening, distance_transform_edt,
 )
-from shapely.geometry import MultiPoint, Point, Polygon, MultiPolygon, shape
+from shapely.geometry import MultiPoint, Polygon, MultiPolygon, shape
 from shapely.ops import unary_union
 import geopandas as gpd
 from pyproj import CRS, Transformer
 
-
-# ---------------------------------------------------------------------------
-# DTM (DMR) loading
-# ---------------------------------------------------------------------------
-
-def load_dmr_grid(dmr_path: str, target_crs_code: str,
-                  pixel_size: float = 0.5, sigma_smooth: float = 4,
-                  bbox_clip: tuple | None = None,
-                  progress_cb=None) -> tuple:
-    """
-    Načte bodové mračno DTM (.las/.laz), interpoluje na pravidelnou mřížku.
-    bbox_clip: (minx, maxx, miny, maxy) pro ořez na dlaždici
-    Vrací: (dmr_grid_cubic, grid_x, grid_y, extent, points, z)
-    """
-    def _cb(msg):
-        print(f"[processor] {msg}")
-        if progress_cb:
-            progress_cb(msg)
-
-    _cb(f"Načítám DTM: {os.path.basename(dmr_path)}")
-    MAX_POINTS = 2_500_000
-    xs, ys, zs = [], [], []
-    transformer = None
-
-    with laspy.open(dmr_path) as fh:
-        try:
-            source_crs = fh.header.parse_crs()
-            if source_crs is None:
-                raise ValueError("No CRS")
-        except Exception:
-            source_crs = CRS.from_epsg(5514)
-
-        # Detekce CRS z rozsahu souřadnic — GUGiK LAZ nemá CRS v headeru
-        # EPSG:5514 má záporné souřadnice; EPSG:2180 má kladné ~140k-900k
-        hdr = fh.header
-        x_min = float(hdr.x_min)
-        if source_crs.equals(CRS.from_epsg(5514)) and x_min > 0:
-            source_crs = CRS.from_epsg(2180)
-
-        try:
-            target_crs_obj = CRS.from_string(target_crs_code)
-            if source_crs != target_crs_obj:
-                transformer = Transformer.from_crs(source_crs, target_crs_obj, always_xy=True)
-        except Exception as e:
-            print(f"[processor] Varování transformace DTM: {e}")
-
-        total_points = fh.header.point_count
-        fraction = min(1.0, MAX_POINTS / total_points) if total_points > 0 else 1.0
-
-        # Automatická detekce záměny os (cx/cy) — udělá se JEDNOU za celý
-        # soubor, ale outcome-based: vyzkouší se obě orientace přímo proti
-        # bboxu dlaždice a vybere ta, co dá víc bodů uvnitř. Porovnávání
-        # vzdálenosti bodu od středu eastingu/northingu (starší přístup) je
-        # nespolehlivé tam, kde jsou tyhle středy číselně blízko sebe —
-        # typicky blízko státní hranice — kde je to skoro hod mincí.
-        cx_is_easting = None
-        if bbox_clip is not None:
-            bx0, bx1, by0, by1 = bbox_clip
-
-        for chunk in fh.chunk_iterator(1_000_000):
-            clas = np.array(chunk.classification)
-            ground_mask = (clas == 2) | (clas == 8)
-            if not np.any(ground_mask):
-                continue
-            cx = np.array(chunk.x[ground_mask])
-            cy = np.array(chunk.y[ground_mask])
-            cz = np.array(chunk.z[ground_mask])
-            if fraction < 1.0:
-                rnd = np.random.rand(len(cx)) < fraction
-                cx, cy, cz = cx[rnd], cy[rnd], cz[rnd]
-            if len(cx) == 0:
-                continue
-            if transformer:
-                cx, cy = transformer.transform(cx, cy)
-            # Ořez na bbox dlaždice
-            if bbox_clip is not None:
-                if cx_is_easting is None:
-                    n_sample = min(20_000, len(cx))
-                    sx, sy = cx[:n_sample], cy[:n_sample]
-                    hits_normal = int(np.sum(
-                        (sx >= bx0) & (sx <= bx1) & (sy >= by0) & (sy <= by1)))
-                    hits_swapped = int(np.sum(
-                        (sy >= bx0) & (sy <= bx1) & (sx >= by0) & (sx <= by1)))
-                    if hits_normal == 0 and hits_swapped == 0:
-                        cx_is_easting = True  # ani jedna varianta netrefila vzorek, defaultuj
-                    else:
-                        cx_is_easting = hits_normal >= hits_swapped
-                    _cb(f"Detekce os dlaždice: chunk.x="
-                        f"{'easting' if cx_is_easting else 'northing'} "
-                        f"(shod: normal={hits_normal}, swapped={hits_swapped})")
-                if cx_is_easting:
-                    m = (cx >= bx0) & (cx <= bx1) & (cy >= by0) & (cy <= by1)
-                else:
-                    m = (cx >= by0) & (cx <= by1) & (cy >= bx0) & (cy <= bx1)
-                cx, cy, cz = cx[m], cy[m], cz[m]
-                if not cx_is_easting:
-                    # Zdroj měl osy prohozené (chunk.x=northing, chunk.y=easting) —
-                    # filtr už to zohlednil, ale bez tohohle swapu by se northing
-                    # uložilo jako "x" a easting jako "y" a celá navazující mřížka
-                    # (grid_x/grid_y, clip_polygon, vrstevnice...) by pak byla vůči
-                    # zbytku pipeline (core_box aj., vždy v pořadí E,N) prohozená.
-                    cx, cy = cy, cx
-            if len(cx) == 0:
-                continue
-            xs.append(cx)
-            ys.append(cy)
-            zs.append(cz)
-
-    if not xs:
-        raise ValueError("DTM neobsahuje žádné body klasifikované jako terén (třídy 2, 8).")
-
-    x = np.concatenate(xs)
-    y = np.concatenate(ys)
-    z = np.concatenate(zs)
-    _cb(f"DTM načteno: {len(x):,} bodů")
-
-    buffer_dist = pixel_size
-    min_x, max_x = x.min() - buffer_dist, x.max() + buffer_dist
-    min_y, max_y = y.min() - buffer_dist, y.max() + buffer_dist
-    extent = (min_x, max_x, min_y, max_y)
-
-    grid_x, grid_y = np.mgrid[min_x:max_x:pixel_size, min_y:max_y:pixel_size]
-
-    _cb("Interpoluji DTM (cubic)...")
-    points = np.vstack((x, y)).T
-    valid = np.isfinite(points).all(axis=1) & np.isfinite(z)
-    points = points[valid]
-    z = z[valid]
-
-    shift_x = np.mean(points[:, 0])
-    shift_y = np.mean(points[:, 1])
-    pts_shifted = points - np.array([shift_x, shift_y])
-    gx_shifted = grid_x - shift_x
-    gy_shifted = grid_y - shift_y
-
-    dmr_grid = griddata(pts_shifted, z, (gx_shifted, gy_shifted), method="cubic")
-    mask_nan = np.isnan(dmr_grid)
-    if np.any(mask_nan):
-        dmr_grid_nearest = griddata(pts_shifted, z, (gx_shifted, gy_shifted), method="nearest")
-        dmr_grid[mask_nan] = dmr_grid_nearest[mask_nan]
-    dmr_grid = gaussian_filter(dmr_grid, sigma=sigma_smooth)
-
-    return dmr_grid, grid_x, grid_y, extent, points, z
+from .laz_thin import cell_mean, class_mask
 
 
 # ---------------------------------------------------------------------------
@@ -173,13 +28,6 @@ def load_dmr_grid(dmr_path: str, target_crs_code: str,
 # dočasných binárních souborů po dlaždicích (float64 x,y,z) — v RAM se
 # nedrží celé mračno, jen jeden chunk.
 # ---------------------------------------------------------------------------
-
-# Stejné ředění jako dřív v load_dmr_grid/load_dmp_grid: podíl se počítá
-# z počtu bodů CELÉHO souboru (max ~2,5 M bodů ze souboru). Výsledky tak
-# zůstávají srovnatelné s předchozí verzí; zvýšení hustoty je samostatné
-# rozhodnutí kvalita × čas.
-MAX_POINTS = 2_500_000
-
 
 def _source_crs_of(fh):
     """CRS z hlavičky LAZ; GUGiK LAZ CRS nemá → detekce z rozsahu souřadnic."""
@@ -197,7 +45,7 @@ def _source_crs_of(fh):
 
 def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
                           out_dir: str, kind: str = "dtm", margin: float = 0.0,
-                          max_points: int = MAX_POINTS,
+                          cell: float = 1.0,
                           progress_cb=None) -> list:
     """
     Přečte LAZ JEDNOU a body rozdělí do souborů po dlaždicích.
@@ -207,7 +55,8 @@ def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
     margin: rozšíření bboxu dlaždice (m) — u DSM, ať interpolace nemá díry u okraje
     Vrací seznam cest (jedna na dlaždici) k souborům s float64 trojicemi x,y,z.
 
-    Ředění bodů: fraction = max_points / počet bodů v souboru (jako dřív).
+    Body se rovnou průměrují po buňkách `cell` (laz_thin) — hustota nezávisí
+    na velikosti oblasti a hustá mračna nezaplní disk.
     """
     def _cb(msg):
         print(f"[processor] {msg}")
@@ -234,15 +83,12 @@ def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
             except Exception as e:
                 print(f"[processor] Varování transformace {kind}: {e}")
 
-            hdr = fh.header
-            total_points = hdr.point_count
-            fraction = min(1.0, max_points / total_points) if total_points > 0 else 1.0
-            _cb(f"{kind.upper()}: {total_points:,} bodů v souboru, ředění {fraction:.2f}")
+            _cb(f"{kind.upper()}: {fh.header.point_count:,} bodů v souboru, buňka {cell:g} m")
             cx_is_easting = None   # detekce prohozených os (outcome-based, jednou za soubor)
 
             for chunk in fh.chunk_iterator(1_000_000):
                 clas = np.array(chunk.classification)
-                keep = ((clas == 2) | (clas == 8)) if kind == "dtm" else (clas != 7)
+                keep = class_mask(kind, clas)
                 n_keep = int(np.count_nonzero(keep))
                 if n_keep == 0:
                     continue
@@ -250,11 +96,6 @@ def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
                 cx = np.array(chunk.x[keep])
                 cy = np.array(chunk.y[keep])
                 cz = np.array(chunk.z[keep])
-                if fraction < 1.0:
-                    rnd = np.random.rand(len(cx)) < fraction
-                    cx, cy, cz = cx[rnd], cy[rnd], cz[rnd]
-                if len(cx) == 0:
-                    continue
                 if transformer:
                     cx, cy = transformer.transform(cx, cy)
 
@@ -273,8 +114,9 @@ def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
                     m = (cx >= bx0) & (cx <= bx1) & (cy >= by0) & (cy <= by1)
                     k = int(np.count_nonzero(m))
                     if k:
-                        files[i].write(np.column_stack((cx[m], cy[m], cz[m])).astype(np.float64).tobytes())
-                        counts[i] += k
+                        pts = np.column_stack(cell_mean(cx[m], cy[m], cz[m], cell))
+                        files[i].write(pts.astype(np.float64).tobytes())
+                        counts[i] += len(pts)
     finally:
         for f in files:
             f.close()
@@ -315,17 +157,24 @@ def _eval_blocks(interp, xs_shifted, ys_shifted, block_rows=256):
     return out
 
 
-def dtm_grids_from_points(pts_xyz: np.ndarray, pixel_size: float = 0.5,
-                          sigma_smooth: float = 4, progress_cb=None) -> tuple:
-    """
-    Stejný výsledek jako load_dmr_grid() + lineární DTM z _process_tile(),
-    ale s JEDNOU Delaunayovou triangulací sdílenou pro kubickou i lineární
-    interpolaci (dřív se stejná triangulace stavěla dvakrát).
+# Strop bodů na dlaždici (triangulace roste s počtem bodů); nad ním hrubší buňky
+DTM_TILE_MAX_POINTS = 1_200_000
 
-    Vrací: (dmr_grid_cubic_smoothed, dmr_grid_linear, grid_x, grid_y, extent, points, z)
+
+def dtm_grids_from_points(pts_xyz: np.ndarray, pixel_size: float = 0.5,
+                          sigma_smooth: float = 4, cell: float = 1.0,
+                          progress_cb=None) -> tuple:
     """
-    from scipy.spatial import Delaunay
-    from scipy.interpolate import CloughTocher2DInterpolator, LinearNDInterpolator, NearestNDInterpolator
+    DTM dlaždice: průměr bodů po buňkách → triangulace → lineární interpolace,
+    pro vrstevnice navíc gaussovské vyhlazení.
+
+    Kubická interpolace se nepoužívá: šum měření mezi body překmitává, takže po
+    vyhlazení vycházela proti známému terénu HŮŘ než lineární (RMSE 3,7 vs.
+    2,6 cm) a zabrala třetinu času.
+
+    Vrací: (dmr_grid_smooth, dmr_grid_linear, grid_x, grid_y, extent, points, z)
+    """
+    from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
 
     def _cb(msg):
         print(f"[processor] {msg}")
@@ -335,8 +184,13 @@ def dtm_grids_from_points(pts_xyz: np.ndarray, pixel_size: float = 0.5,
     if len(pts_xyz) == 0:
         raise ValueError("DTM neobsahuje žádné body klasifikované jako terén (třídy 2, 8).")
 
-    x, y, z = pts_xyz[:, 0], pts_xyz[:, 1], pts_xyz[:, 2]
-    _cb(f"DTM dlaždice: {len(x):,} bodů")
+    pts_xyz = pts_xyz[np.isfinite(pts_xyz).all(axis=1)]
+    n_raw = len(pts_xyz)
+    x, y, z = cell_mean(pts_xyz[:, 0], pts_xyz[:, 1], pts_xyz[:, 2], cell)
+    if len(x) > DTM_TILE_MAX_POINTS:
+        cell *= (len(x) / DTM_TILE_MAX_POINTS) ** 0.5 * 1.05
+        x, y, z = cell_mean(pts_xyz[:, 0], pts_xyz[:, 1], pts_xyz[:, 2], cell)
+    _cb(f"DTM dlaždice: {n_raw:,} bodů → {len(x):,} (buňka {cell:.1f} m)")
 
     buffer_dist = pixel_size
     min_x, max_x = x.min() - buffer_dist, x.max() + buffer_dist
@@ -344,58 +198,90 @@ def dtm_grids_from_points(pts_xyz: np.ndarray, pixel_size: float = 0.5,
     extent = (min_x, max_x, min_y, max_y)
     grid_x, grid_y, xs, ys = _grid_axes(min_x, max_x, min_y, max_y, pixel_size)
 
-    points = np.vstack((x, y)).T
-    valid = np.isfinite(points).all(axis=1) & np.isfinite(z)
-    points = points[valid]
-    z = z[valid]
+    points = np.column_stack((x, y))
+    shift = points.mean(axis=0)
+    pts_shifted = points - shift
+    xs_sh, ys_sh = xs - shift[0], ys - shift[1]
 
-    shift_x = np.mean(points[:, 0])
-    shift_y = np.mean(points[:, 1])
-    pts_shifted = points - np.array([shift_x, shift_y])
-    xs_sh, ys_sh = xs - shift_x, ys - shift_y
-
-    _cb("Triangulace DTM (jednou pro cubic i linear)...")
-    tri = Delaunay(pts_shifted)
-
-    _cb("Interpoluji DTM (cubic)...")
-    dmr_grid = _eval_blocks(CloughTocher2DInterpolator(tri, z), xs_sh, ys_sh)
-    mask_nan = np.isnan(dmr_grid)
+    _cb("Triangulace a interpolace DTM...")
+    dmr_linear = _eval_blocks(LinearNDInterpolator(pts_shifted, z), xs_sh, ys_sh)
+    mask_nan = np.isnan(dmr_linear)
+    filled = dmr_linear
     if np.any(mask_nan):
-        # Nearest jen pro chybějící pixely (dřív se počítal pro celý grid)
         ii, jj = np.nonzero(mask_nan)
-        dmr_grid[mask_nan] = NearestNDInterpolator(pts_shifted, z)(xs_sh[ii], ys_sh[jj])
-    dmr_grid = gaussian_filter(dmr_grid, sigma=sigma_smooth)
-
-    _cb("Interpoluji DTM (linear)...")
-    dmr_linear = _eval_blocks(LinearNDInterpolator(tri, z), xs_sh, ys_sh)
-    del tri
-    if np.isnan(dmr_linear).all():
-        dmr_linear = _eval_blocks(NearestNDInterpolator(pts_shifted, z), xs_sh, ys_sh)
+        filled = dmr_linear.copy()
+        filled[mask_nan] = NearestNDInterpolator(pts_shifted, z)(xs_sh[ii], ys_sh[jj])
+        if mask_nan.all():
+            dmr_linear = filled
+    dmr_grid = gaussian_filter(filled, sigma=sigma_smooth)
 
     return dmr_grid, dmr_linear, grid_x, grid_y, extent, points, z
 
 
-def dsm_grid_from_points(pts_xyz: np.ndarray, grid_x: np.ndarray, grid_y: np.ndarray) -> np.ndarray:
-    """Lineární interpolace DSM bodů DLAŽDICE na mřížku DTM (dřív body celého souboru)."""
-    from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
+# ---------------------------------------------------------------------------
+# Výška porostu v hrubší mřížce
+# ---------------------------------------------------------------------------
 
-    if len(pts_xyz) == 0:
-        raise ValueError("DSM neobsahuje platná data.")
-    pts = pts_xyz[:, :2]
-    z = pts_xyz[:, 2]
-    valid = np.isfinite(pts).all(axis=1) & np.isfinite(z)
-    pts, z = pts[valid], z[valid]
+def _block_mean(a: np.ndarray, k: int) -> np.ndarray:
+    """Průměr bloků k×k (NaN se ignorují); neúplné bloky na kraji zůstávají."""
+    nx, ny = -(-a.shape[0] // k), -(-a.shape[1] // k)
+    pad = np.pad(a, ((0, nx * k - a.shape[0]), (0, ny * k - a.shape[1])), constant_values=np.nan)
+    ok = np.isfinite(pad)
+    s = np.where(ok, pad, 0.0).reshape(nx, k, ny, k).sum(axis=(1, 3))
+    n = ok.reshape(nx, k, ny, k).sum(axis=(1, 3))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(n > 0, s / n, np.nan)
 
-    xs = grid_x[:, 0]
-    ys = grid_y[0, :]
-    shift_x, shift_y = np.mean(pts[:, 0]), np.mean(pts[:, 1])
-    pts_shifted = pts - np.array([shift_x, shift_y])
-    xs_sh, ys_sh = xs - shift_x, ys - shift_y
 
-    dmp_grid = _eval_blocks(LinearNDInterpolator(pts_shifted, z), xs_sh, ys_sh)
-    if np.isnan(dmp_grid).all():
-        dmp_grid = _eval_blocks(NearestNDInterpolator(pts_shifted, z), xs_sh, ys_sh)
-    return dmp_grid
+def vegetation_height_grid(dmr_linear: np.ndarray, extent: tuple, pixel_size: float,
+                           cell: float, scale: float,
+                           dsm_points: np.ndarray | None = None,
+                           dmp_grid: np.ndarray | None = None) -> tuple:
+    """
+    Výška porostu (DSM − DTM) v buňkách `cell` m. Vrací (height, transform);
+    osy height jsou (x, y) jako u ostatních gridů, transform patří k
+    np.flipud(height.T).
+
+    - DSM = průměr všech bodů v buňce (dřív interpolace z proředěných bodů)
+    - medián v okně ~0,7 mm na mapě: mezery mezi korunami zmizí, ale hrana lesa
+      zůstane ostrá — interpolace přes hranu dřív kolem každého lesa kreslila
+      falešné prstence 410/408/406
+    """
+    from scipy.ndimage import distance_transform_edt, median_filter
+    k = max(1, int(round(cell / pixel_size)))
+    cell = k * pixel_size
+    # vzorek i gridu leží v min + i*pixel → hrana první buňky je o půl pixelu dřív
+    x0, y0 = extent[0] - pixel_size / 2, extent[2] - pixel_size / 2
+    ground = _block_mean(dmr_linear, k)
+    nx, ny = ground.shape
+
+    if dsm_points is not None:
+        if len(dsm_points) == 0:
+            raise ValueError("DSM neobsahuje platná data.")
+        i = np.floor((dsm_points[:, 0] - x0) / cell).astype(np.int64)
+        j = np.floor((dsm_points[:, 1] - y0) / cell).astype(np.int64)
+        ok = (i >= 0) & (i < nx) & (j >= 0) & (j < ny) & np.isfinite(dsm_points[:, 2])
+        key = i[ok] * ny + j[ok]
+        cnt = np.bincount(key, minlength=nx * ny)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            surface = np.bincount(key, weights=dsm_points[ok, 2], minlength=nx * ny) / cnt
+        surface = surface.reshape(nx, ny)
+    else:
+        surface = _block_mean(dmp_grid, k)
+
+    height = np.clip(surface - ground, 0, None)
+    holes = ~np.isfinite(height)
+    if holes.all():
+        raise ValueError("DSM se nepřekrývá s dlaždicí.")
+    if holes.any():
+        idx = distance_transform_edt(holes, return_distances=False, return_indices=True)
+        height = height[tuple(idx)]
+    win = int(round(0.7e-3 * scale / cell)) | 1
+    height = median_filter(height, size=max(3, win), mode="nearest")
+    height[~np.isfinite(ground)] = np.nan
+
+    transform = rasterio.transform.from_origin(x0, y0 + ny * cell, cell, cell)
+    return height, transform
 
 
 # ---------------------------------------------------------------------------
@@ -554,11 +440,14 @@ def _chaikin_smooth_geom(geom, iterations: int = 4):
 
 
 def classify_vegetation(vegetation_height: np.ndarray, bins: list,
-                         transform, dmr_path: str,
+                         transform, scale: float = 15_000,
                          progress_cb=None) -> gpd.GeoDataFrame:
     """
     Klasifikuje výšku vegetace do tříd a vektorizuje polygony.
     bins: [b1, b2, b3, b4] — hranice výšek v metrech
+    scale: měřítko, pro které platí rozměry normy (geo_ref.isom_scale)
+    Generalizace podle minimálních rozměrů: pásy užší než ~0,4 mm a plochy menší než
+    1 mm² se přičlení k okolí (dřív se jen vypustily a zbyly po nich bílé díry).
     """
     def _cb(msg):
         print(f"[processor] {msg}")
@@ -576,20 +465,25 @@ def classify_vegetation(vegetation_height: np.ndarray, bins: list,
         np.nan_to_num(vegetation_height, nan=-9999), full_bins
     ).astype(np.int32)
 
-    cleaned = classified_raster_raw.copy()
+    cell = abs(transform.a)
+    mm = scale / 1000.0                  # 1 mm na mapě v metrech
+    valid = classified_raster_raw > 0
     struct = np.ones((3, 3), dtype=bool)
-    for c in np.unique(cleaned):
-        if c == 0:
-            continue
-        mask = cleaned == c
-        mask = binary_opening(mask, structure=struct)
-        mask = binary_closing(mask, structure=struct)
-        cleaned[cleaned == c] = 0
-        cleaned[mask] = c
+    it = max(1, int(round(0.4 * mm / cell / 2)))
+    core = np.zeros(classified_raster_raw.shape, dtype=np.uint8)
+    for c in np.unique(classified_raster_raw[valid]):
+        core[binary_opening(classified_raster_raw == c, structure=struct, iterations=it)] = c
+    gaps = valid & (core == 0)
+    if gaps.any() and core.any():
+        idx = distance_transform_edt(core == 0, return_distances=False, return_indices=True)
+        core = np.where(gaps, core[tuple(idx)], core)
 
-    classified_raster = np.flipud(cleaned.T)
-    pixel_area = abs(transform.a * transform.e)
-    min_area = 50 * pixel_area
+    classified_raster = np.ascontiguousarray(np.flipud(core.T))
+    min_px = int(1.0 * mm ** 2 / cell ** 2)
+    if min_px > 1 and core.any():
+        classified_raster = rasterio.features.sieve(
+            classified_raster, size=min_px, mask=classified_raster != 0, connectivity=4)
+    min_area = 0.5 * mm ** 2             # zbytky bez většího souseda
     mask = classified_raster != 0
 
     try:
@@ -609,13 +503,13 @@ def classify_vegetation(vegetation_height: np.ndarray, bins: list,
 
         gdf = gpd.GeoDataFrame(features)
         gdf = gdf[gdf.geometry.area >= min_area]
-        gdf.geometry = gdf.geometry.simplify(0.5, preserve_topology=True)
+        gdf.geometry = gdf.geometry.simplify(max(0.5, 0.6 * cell), preserve_topology=True)
         dissolved = gdf.dissolve(by="class_name", aggfunc="first").reset_index()
 
         # Zaoblení hran — rastrová vektorizace dává "schodovité" polygony.
         # Dilatace + eroze se zaoblenými rohy (round join) hrany vyhladí a zakulatí,
         # aniž by se polygon výrazně zvětšil nebo zmenšil.
-        SMOOTH_DIST = 3.0  # metry — vyšší = kulatější, ale méně přesné hranice
+        SMOOTH_DIST = min(3.0, 0.3 * mm)  # metry — vyšší = kulatější, ale méně přesné hranice
         dissolved.geometry = (
             dissolved.geometry
             .buffer(SMOOTH_DIST, join_style="round")
@@ -708,142 +602,6 @@ def vectorize_rocks(grid_x: np.ndarray, grid_y: np.ndarray,
     except Exception as e:
         _cb(f"Chyba vektorizace skal: {e}")
         return gpd.GeoDataFrame(columns=["class_name", "geometry"])
-
-
-# ---------------------------------------------------------------------------
-# Fill sinks (depressions + knolls)
-# ---------------------------------------------------------------------------
-
-def _fill_depressions_numpy(dem: np.ndarray, iterations: int = 50) -> np.ndarray:
-    """Numpy implementace Fill Sinks bez externích závislostí."""
-    from scipy.ndimage import minimum_filter
-    filled = dem.copy()
-    border_val = np.nanmin(dem) - 1.0
-    filled[0, :] = border_val
-    filled[-1, :] = border_val
-    filled[:, 0] = border_val
-    filled[:, -1] = border_val
-    for _ in range(iterations):
-        neighbor_min = minimum_filter(filled, size=3, mode="nearest")
-        new_filled = np.maximum(dem, neighbor_min)
-        new_filled[0, :] = border_val
-        new_filled[-1, :] = border_val
-        new_filled[:, 0] = border_val
-        new_filled[:, -1] = border_val
-        if np.allclose(new_filled, filled, atol=1e-6):
-            break
-        filled = new_filled
-    return filled
-
-
-def _compute_depth_grid(fill_input: np.ndarray, grid_x: np.ndarray,
-                         grid_y: np.ndarray, current_crs: str,
-                         invert: bool = False) -> np.ndarray:
-    """Spočítá depth/height grid přes pysheds nebo numpy fallback."""
-    data = (-fill_input) if invert else fill_input
-    tmp_path = None
-    try:
-        from pysheds.grid import Grid as PyshedsGrid
-        min_x, max_x = grid_x.min(), grid_x.max()
-        min_y, max_y = grid_y.min(), grid_y.max()
-        tform = from_bounds(min_x, min_y, max_x, max_y, data.shape[0], data.shape[1])
-        with tempfile.NamedTemporaryFile(suffix=".tif", delete=False) as tmp:
-            tmp_path = tmp.name
-        dem_for_write = data.T
-        with rasterio.open(
-            tmp_path, "w", driver="GTiff",
-            height=dem_for_write.shape[0], width=dem_for_write.shape[1],
-            count=1, dtype=dem_for_write.dtype, crs=current_crs,
-            transform=tform, nodata=-9999,
-        ) as dst:
-            dst.write(dem_for_write, 1)
-        grid = PyshedsGrid.from_raster(tmp_path)
-        dem_rd = grid.read_raster(tmp_path)
-        pit_filled = grid.fill_pits(dem_rd)
-        dem_filled = grid.fill_depressions(pit_filled)
-        depth = (np.array(dem_filled) - np.array(dem_rd)).T
-        return depth
-    except Exception:
-        filled = _fill_depressions_numpy(data.T.astype(np.float64))
-        return (filled - data.T).T
-    finally:
-        if tmp_path:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-
-
-def find_depressions(grid_x, grid_y, dmr_grid, pixel_size=0.5,
-                     min_diameter=1, max_diameter=5, min_depth=0.5,
-                     current_crs="EPSG:5514", progress_cb=None) -> list:
-    """Vrátí seznam Point geometrií pro malé prohlubně."""
-    def _cb(msg):
-        if progress_cb:
-            progress_cb(msg)
-
-    _cb("Hledám prohlubně...")
-    valid_mask = (dmr_grid > 0) & (~np.isnan(dmr_grid))
-    safe_mask = binary_erosion(valid_mask, iterations=3)
-    fill_mean = np.nanmean(dmr_grid[valid_mask])
-    fill_input = np.where(np.isnan(dmr_grid) | ~valid_mask, fill_mean, dmr_grid)
-
-    depth_grid = _compute_depth_grid(fill_input, grid_x, grid_y, current_crs, invert=False)
-    depression_mask = (depth_grid > min_depth) & safe_mask
-
-    labeled, _ = label(depression_mask)
-    slices = find_objects(labeled)
-    pts = []
-    for slc in slices:
-        region = labeled[slc]
-        region_mask = region > 0
-        ny, nx = region_mask.shape
-        diameter = max(ny, nx) * pixel_size
-        if not (min_diameter <= diameter <= max_diameter):
-            continue
-        cy, cx = np.argwhere(region_mask).mean(axis=0)
-        i0 = int(slc[0].start + cy)
-        j0 = int(slc[1].start + cx)
-        if i0 < dmr_grid.shape[0] and j0 < dmr_grid.shape[1]:
-            pts.append(Point(float(grid_x[i0, j0]), float(grid_y[i0, j0])))
-    _cb(f"Nalezeno {len(pts)} prohlubní")
-    return pts
-
-
-def find_knolls(grid_x, grid_y, dmr_grid, pixel_size=0.5,
-                min_diameter=1.5, max_diameter=10, min_height=0.5,
-                current_crs="EPSG:5514", progress_cb=None) -> list:
-    """Vrátí seznam Point geometrií pro kupky."""
-    def _cb(msg):
-        if progress_cb:
-            progress_cb(msg)
-
-    _cb("Hledám kupky...")
-    valid_mask = (dmr_grid > 0) & (~np.isnan(dmr_grid))
-    safe_mask = binary_erosion(valid_mask, iterations=3)
-    fill_mean = np.nanmean(dmr_grid[valid_mask])
-    fill_input = np.where(np.isnan(dmr_grid) | ~valid_mask, fill_mean, dmr_grid)
-
-    height_grid = _compute_depth_grid(fill_input, grid_x, grid_y, current_crs, invert=True)
-    knoll_mask = (height_grid > min_height) & safe_mask
-
-    labeled, _ = label(knoll_mask)
-    slices = find_objects(labeled)
-    pts = []
-    for slc in slices:
-        region = labeled[slc]
-        region_mask = region > 0
-        ny, nx = region_mask.shape
-        diameter = max(ny, nx) * pixel_size
-        if not (min_diameter <= diameter <= max_diameter):
-            continue
-        cy, cx = np.argwhere(region_mask).mean(axis=0)
-        i0 = int(slc[0].start + cy)
-        j0 = int(slc[1].start + cx)
-        if i0 < dmr_grid.shape[0] and j0 < dmr_grid.shape[1]:
-            pts.append(Point(float(grid_x[i0, j0]), float(grid_y[i0, j0])))
-    _cb(f"Nalezeno {len(pts)} kupek")
-    return pts
 
 
 # ---------------------------------------------------------------------------

@@ -6,6 +6,7 @@ Spuštění:
 """
 import os
 import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -15,7 +16,18 @@ from .routes.download import router as download_router
 from .routes.feedback import router as feedback_router
 from .core.cleanup import cleanup_loop
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Úklid starých jobů/downloadů (TTL viz core/cleanup.py).
+    # Reference v app.state, ať task nesežere GC.
+    app.state.cleanup_task = asyncio.create_task(cleanup_loop())
+    yield
+    app.state.cleanup_task.cancel()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="OMapMaker API",
     description="Backend pro generování orientačních map z LiDAR dat.",
     version="7.0.0",
@@ -58,14 +70,7 @@ app.include_router(feedback_router, prefix="/api")
 
 # Gzip odpovědi nad 1 kB — vectors.geojson (live náhled) bez toho jde
 # přes síť nekomprimovaný a klidně to jsou jednotky MB.
-app.add_middleware(GZipMiddleware, minimum_size=1000)
-
-
-@app.on_event("startup")
-async def _start_cleanup():
-    # Úklid starých jobů/downloadů (TTL viz core/cleanup.py).
-    # Reference v app.state, ať task nesežere GC.
-    app.state.cleanup_task = asyncio.create_task(cleanup_loop())
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
 
 @app.get("/")

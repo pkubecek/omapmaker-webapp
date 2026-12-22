@@ -4,6 +4,8 @@ Přepsáno z OMapMaker_v7.py bez tkinter závislostí.
 """
 import ssl
 import time
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Windows obcas nema CA certifikat pro CUZK
 _SSL_CTX = ssl.create_default_context()
@@ -20,6 +22,7 @@ import laspy
 from pyproj import CRS, Transformer
 
 from .cancellation import DownloadCancelled
+from .laz_thin import CellMeanLazWriter, cell_size
 
 
 CUZK_ATOM_DMR5G = "https://atom.cuzk.gov.cz/DMR5G-SJTSK/DMR5G-SJTSK.xml"
@@ -114,15 +117,27 @@ def _parse_atom_feed_tiles(atom_url: str) -> list:
 
 # ČÚZK ATOM občas vrátí 502/503/504 (přetížená brána) — opakovat s rostoucí pauzou
 _RETRY_PAUSES_S = (2, 5, 15)
+# Kolik dlaždic naráz — víc ne, ať se ČÚZK nepřetěžuje
+_DOWNLOAD_WORKERS = 2
 
 
-def _urlopen_retry(url: str, timeout: float) -> bytes:
+def _urlopen_retry(url: str, timeout: float, dest: str | None = None) -> bytes | None:
+    """Vrátí tělo odpovědi; s `dest` ho místo toho průběžně zapisuje do souboru
+    (ZIP dlaždice má i stovky MB — nemusí být celý v RAM)."""
     last = None
     for i in range(len(_RETRY_PAUSES_S) + 1):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "OMapMaker/7"})
             with urllib.request.urlopen(req, timeout=timeout, context=_SSL_CTX) as resp:
-                return resp.read()
+                if dest is None:
+                    return resp.read()
+                with open(dest, "wb") as f:
+                    shutil.copyfileobj(resp, f, 1024 * 1024)
+                    size = f.tell()
+                expected = resp.headers.get("Content-Length")
+                if expected and size != int(expected):
+                    raise ConnectionError(f"neúplný soubor ({size} z {expected} B)")
+                return None
         except urllib.error.HTTPError as e:
             last = e
             if e.code not in (429, 500, 502, 503, 504):
@@ -166,10 +181,7 @@ def _download_tile(tile_id: str, sub_url: str, dest_dir: str, file_list: list,
             print(f"[downloader] Cache: {os.path.basename(cached_zip)}")
             zip_path = cached_zip  # rozbalí se přímo z cache, nekopíruje se
         else:
-            data = _urlopen_retry(zip_url, timeout=120)
-            with open(zip_path, "wb") as f:
-                f.write(data)
-            del data
+            _urlopen_retry(zip_url, timeout=120, dest=zip_path)
         with zipfile.ZipFile(zip_path) as zf:
             for n2 in zf.namelist():
                 if n2.lower().endswith((".laz", ".las")):
@@ -199,122 +211,77 @@ def _download_tile(tile_id: str, sub_url: str, dest_dir: str, file_list: list,
         return False
 
 
-def merge_laz_files(input_paths: list, output_path: str,
-                    clip_bbox_wgs84: tuple | None = None,
-                    cancel_check=None) -> bool:
+class LazMerger:
     """
-    Sloučí více LAZ/LAS souborů do jednoho streamováním po chunkách.
-    Nepotřebuje načíst všechny body do RAM — konstantní spotřeba paměti.
+    Slučuje LAZ/LAS dlaždice do jednoho souboru postupně, jak přicházejí —
+    dlaždice jde hned po přidání smazat, takže na disku (a v page cache, která
+    se na Railway počítá do paměti) neleží všechny naráz.
     clip_bbox_wgs84: (min_lat, min_lon, max_lat, max_lon)
+    kind: "dtm"/"dsm" — body se průměrují po buňkách (laz_thin)
     """
-    import gc
 
-    if not input_paths:
-        return False
+    CHUNK_SIZE = 200_000  # menší chunky = méně RAM
 
-    clip_bounds_native = None
-    if clip_bbox_wgs84 is not None:
+    def __init__(self, output_path: str, clip_bbox_wgs84: tuple,
+                 kind: str = "dtm", cancel_check=None):
+        self.output_path = output_path
+        self._bbox = clip_bbox_wgs84
+        self._kind = kind
+        self._cancel_check = cancel_check
+        self._writer = None
+        self._clip = None
+
+    def _start(self, header_ref):
+        """Hlavička výstupu a ořez v souřadnicích dat — podle první dlaždice."""
         try:
-            mn_lat, mn_lon, mx_lat, mx_lon = clip_bbox_wgs84
-            with laspy.open(input_paths[0]) as fh_tmp:
-                try:
-                    src_crs = fh_tmp.header.parse_crs()
-                    if src_crs is None:
-                        raise ValueError("No CRS")
-                except Exception:
-                    src_crs = CRS.from_epsg(5514)
-            wgs84 = CRS.from_epsg(4326)
-            if src_crs != wgs84:
-                t = Transformer.from_crs(wgs84, src_crs, always_xy=True)
-                cx, cy = t.transform(
-                    [mn_lon, mx_lon, mn_lon, mx_lon],
-                    [mn_lat, mn_lat, mx_lat, mx_lat],
-                )
-                clip_bounds_native = (min(cx), max(cx), min(cy), max(cy))
-            else:
-                clip_bounds_native = (mn_lon, mx_lon, mn_lat, mx_lat)
-        except Exception as e:
-            print(f"[downloader] Varování: clip bbox selhal ({e}), merge bez ořezu.")
+            src_crs = header_ref.parse_crs() or CRS.from_epsg(5514)
+        except Exception:
+            src_crs = CRS.from_epsg(5514)
+        mn_lat, mn_lon, mx_lat, mx_lon = self._bbox
+        t = Transformer.from_crs(CRS.from_epsg(4326), src_crs, always_xy=True)
+        cx, cy = t.transform([mn_lon, mx_lon, mn_lon, mx_lon],
+                             [mn_lat, mn_lat, mx_lat, mx_lat])
+        self._clip = (min(cx), max(cx), min(cy), max(cy))
 
-    if len(input_paths) == 1 and clip_bounds_native is None:
-        import shutil
-        shutil.copy2(input_paths[0], output_path)
-        return True
-
-    # Streaming merge — chunk po chunku přímo do výstupního souboru
-    try:
-        # Načti header z prvního souboru
-        with laspy.open(input_paths[0]) as fh_tmp:
-            header_ref = fh_tmp.header
-
-        out_header = laspy.LasHeader(
-            point_format=header_ref.point_format,
-            version=header_ref.version,
-        )
-        # Offsets a scales nastavíme konzervativně
+        out_header = laspy.LasHeader(point_format=header_ref.point_format,
+                                     version=header_ref.version)
         out_header.scales = np.array([0.01, 0.01, 0.01])
-        # Zjisti globální min pro offset z prvního průchodu (jen min/max, ne body)
-        global_min_x, global_min_y, global_min_z = np.inf, np.inf, np.inf
-        for path in input_paths:
-            with laspy.open(path) as fh:
-                hdr = fh.header
-                global_min_x = min(global_min_x, float(hdr.x_min))
-                global_min_y = min(global_min_y, float(hdr.y_min))
-                global_min_z = min(global_min_z, float(hdr.z_min))
-        if clip_bounds_native is not None:
-            bx0, bx1, by0, by1 = clip_bounds_native
-            global_min_x = max(global_min_x, bx0)
-            global_min_y = max(global_min_y, by0)
-        out_header.offsets = np.array([global_min_x, global_min_y, global_min_z])
+        out_header.offsets = np.array([np.floor(self._clip[0]), np.floor(self._clip[2]), 0.0])
+        area_km2 = (self._clip[1] - self._clip[0]) * (self._clip[3] - self._clip[2]) / 1e6
+        self._writer = CellMeanLazWriter(self.output_path, out_header, self._kind,
+                                         cell_size(self._kind, area_km2))
 
-        total_written = 0
-        CHUNK_SIZE = 200_000  # menší chunky = méně RAM
-
-        with laspy.open(output_path, mode="w", header=out_header) as out_fh:
-            for path in input_paths:
-                if cancel_check and cancel_check():
+    def add(self, path: str):
+        print(f"[downloader] Mergování: {os.path.basename(path)}")
+        with laspy.open(path) as fh:
+            if self._writer is None:
+                self._start(fh.header)
+            bx0, bx1, by0, by1 = self._clip
+            for chunk in fh.chunk_iterator(self.CHUNK_SIZE):
+                if self._cancel_check and self._cancel_check():
                     raise DownloadCancelled()
-                print(f"[downloader] Mergování: {os.path.basename(path)}")
-                with laspy.open(path) as fh:
-                    for chunk in fh.chunk_iterator(CHUNK_SIZE):
-                        cx = np.array(chunk.x)
-                        cy = np.array(chunk.y)
-                        cz = np.array(chunk.z)
-                        cc = np.array(chunk.classification)
+                cx = np.array(chunk.x)
+                cy = np.array(chunk.y)
+                m = (cx >= bx0) & (cx <= bx1) & (cy >= by0) & (cy <= by1)
+                if not np.any(m):
+                    continue
+                self._writer.write(cx[m], cy[m], np.array(chunk.z)[m],
+                                   np.array(chunk.classification)[m])
+            self._writer.end_source()
 
-                        if clip_bounds_native is not None:
-                            bx0, bx1, by0, by1 = clip_bounds_native
-                            m = (cx >= bx0) & (cx <= bx1) & (cy >= by0) & (cy <= by1)
-                            if not np.any(m):
-                                continue
-                            cx, cy, cz, cc = cx[m], cy[m], cz[m], cc[m]
-
-                        out_chunk = laspy.ScaleAwarePointRecord.zeros(
-                            len(cx), header=out_header
-                        )
-                        out_chunk.x = cx
-                        out_chunk.y = cy
-                        out_chunk.z = cz
-                        out_chunk.classification = cc
-                        out_fh.write_points(out_chunk)
-                        total_written += len(cx)
-
-                        del cx, cy, cz, cc, out_chunk
-                gc.collect()
-
-        if total_written == 0:
+    def finish(self) -> bool:
+        """Dopíše soubor. False = v oblasti nejsou žádné body."""
+        if self._writer is None:
+            return False
+        with self._writer as w:
+            pass
+        total = w.total
+        if total == 0:
             print("[downloader] Varování: po ořezu nezůstaly žádné body!")
             return False
-
-        print(f"[downloader] Merge hotov: {total_written:,} bodů → {os.path.basename(output_path)}")
+        print(f"[downloader] Merge hotov: {total:,} bodů → {w.written:,} (průměr po buňkách) "
+              f"→ {os.path.basename(self.output_path)}")
         return True
-
-    except DownloadCancelled:
-        raise
-    except Exception as e:
-        print(f"[downloader] Chyba při merge: {e}")
-        import traceback; traceback.print_exc()
-        return False
 
 
 def download_cuzk(
@@ -369,46 +336,71 @@ def download_cuzk(
     if not dmr_t:
         raise ValueError("Žádné DMR 5G dlaždice pro vybranou oblast. Je oblast v ČR?")
 
-    dmr_raw_dir = os.path.join(out_dir, "dmr_tiles")
-    dmp_raw_dir = os.path.join(out_dir, "dmp_tiles")
-    os.makedirs(dmr_raw_dir, exist_ok=True)
-    os.makedirs(dmp_raw_dir, exist_ok=True)
-
-    dmr_files, dmp_files = [], []
-
     failed = []
-    _cb(f"Stahuji {len(dmr_t)} DMR 5G dlaždic...")
-    for i, (tid, su) in enumerate(dmr_t, 1):
-        if cancel_check and cancel_check():
-            raise DownloadCancelled()
-        _cb(f"DMR {i}/{len(dmr_t)}: {tid}")
-        if not _download_tile(tid, su, dmr_raw_dir, dmr_files, cancel_check=cancel_check):
-            failed.append("DMR " + tid.rsplit("_", 1)[-1].replace(".xml", ""))
 
-    _cb(f"Stahuji {len(dmp_t)} {dsm_type} dlaždic...")
-    for i, (tid, su) in enumerate(dmp_t, 1):
-        if cancel_check and cancel_check():
-            raise DownloadCancelled()
-        _cb(f"{dsm_type} {i}/{len(dmp_t)}: {tid}")
-        if not _download_tile(tid, su, dmp_raw_dir, dmp_files, cancel_check=cancel_check):
-            failed.append(f"{dsm_type} " + tid.rsplit("_", 1)[-1].replace(".xml", ""))
+    def _download_and_merge(tiles, label, raw_name, merged_path, kind):
+        """Stáhne dlaždice (_DOWNLOAD_WORKERS naráz) a každou hned po stažení
+        přidá do sloučeného souboru a smaže. Vrací (něco se stáhlo, merge OK)."""
+        raw_dir = os.path.join(out_dir, raw_name)
+        os.makedirs(raw_dir, exist_ok=True)
+        merger = LazMerger(merged_path, (mn_lat, mn_lon, mx_lat, mx_lon),
+                           kind=kind, cancel_check=cancel_check)
+        ok = True
+        got_any = False
+        slots = threading.Semaphore(_DOWNLOAD_WORKERS + 1)  # nestahovat napřed víc, než se stíhá slučovat
 
-    if failed:
-        _cb(f"Varování: nestáhly se dlaždice {', '.join(failed)} (ČÚZK neodpovídá) — "
-            f"v mapě bude díra, zkus stáhnout znovu")
+        def _get(tid, su):
+            slots.acquire()
+            files = []
+            return _download_tile(tid, su, raw_dir, files, cancel_check=cancel_check), files
 
-    _cb("Mergování DMR dlaždic...")
+        _cb(f"Stahuji {len(tiles)} {label} dlaždic...")
+        pool = ThreadPoolExecutor(max_workers=_DOWNLOAD_WORKERS)
+        try:
+            futures = {pool.submit(_get, tid, su): tid for tid, su in tiles}
+            for i, fut in enumerate(as_completed(futures), 1):
+                if cancel_check and cancel_check():
+                    raise DownloadCancelled()
+                tid = futures[fut]
+                downloaded, files = fut.result()
+                _cb(f"{label} {i}/{len(tiles)}: {tid}")
+                if not downloaded:
+                    failed.append(f"{label} " + tid.rsplit("_", 1)[-1].replace(".xml", ""))
+                for path in files:
+                    got_any = True
+                    if ok:
+                        try:
+                            merger.add(path)
+                        except DownloadCancelled:
+                            raise
+                        except Exception as e:
+                            print(f"[downloader] Chyba při merge: {e}")
+                            import traceback; traceback.print_exc()
+                            ok = False
+                    os.remove(path)
+                slots.release()
+        finally:
+            for _ in tiles:
+                slots.release()   # při zrušení ať vlákna nezůstanou čekat
+            pool.shutdown(wait=True, cancel_futures=True)
+            shutil.rmtree(raw_dir, ignore_errors=True)
+        return got_any, (merger.finish() and ok)
+
     dmr_merged = os.path.join(out_dir, "DMR5G_merged.laz")
-    bbox_tuple = (mn_lat, mn_lon, mx_lat, mx_lon)
-    ok_dmr = merge_laz_files(dmr_files, dmr_merged, clip_bbox_wgs84=bbox_tuple, cancel_check=cancel_check)
+    _, ok_dmr = _download_and_merge(dmr_t, "DMR", "dmr_tiles", dmr_merged, "dtm")
     if not ok_dmr:
         raise RuntimeError("Merge DMR selhal. Zkuste menší oblast.")
 
     dmp_merged = None
-    if dmp_files:
-        _cb(f"Mergování {dsm_type} dlaždic...")
-        dmp_merged = os.path.join(out_dir, dmp_merged_name)
-        merge_laz_files(dmp_files, dmp_merged, clip_bbox_wgs84=bbox_tuple, cancel_check=cancel_check)
+    if dmp_t:
+        path = os.path.join(out_dir, dmp_merged_name)
+        got_dmp, _ = _download_and_merge(dmp_t, dsm_type, "dmp_tiles", path, "dsm")
+        if got_dmp:
+            dmp_merged = path
+
+    if failed:
+        _cb(f"Varování: nestáhly se dlaždice {', '.join(failed)} (ČÚZK neodpovídá) — "
+            f"v mapě bude díra, zkus stáhnout znovu")
 
     _cb("Hotovo!")
     return {

@@ -48,6 +48,58 @@ function SlopeLineIcon() {
   );
 }
 
+function LandformsIcon() {
+  // kupka (109, plný bod), prohlubeň (111, oblouček) a jáma (112, „V“)
+  return (
+    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true" style={{ display: 'block' }}>
+      <rect width="36" height="36" fill="#fff" />
+      <circle cx="18" cy="10" r="4" fill={MAP_BROWN} />
+      <path d="M5 20 A5 5 0 0 0 15 20" fill="none" stroke={MAP_BROWN} strokeWidth="2.2" />
+      <path d="M21 20 L26 29 L31 20" fill="none" stroke={MAP_BROWN} strokeWidth="2.2" />
+    </svg>
+  );
+}
+
+function GullyIcon() {
+  // erozní rýha (107) protínající vrstevnice
+  return (
+    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true" style={{ display: 'block' }}>
+      <rect width="36" height="36" fill="#fff" />
+      <path d="M0 13 Q12 11 18 6 Q24 11 36 13 M0 27 Q12 25 18 20 Q24 25 36 27" fill="none" stroke={MAP_BROWN} strokeWidth="1.4" />
+      <path d="M18 3 L17 14 L19 23 L18 33" fill="none" stroke={MAP_BROWN} strokeWidth="3.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+const NEWS_1_6 = [
+  {
+    icon: <LandformsIcon />,
+    title: 'Kupky, prohlubně a jámy',
+    desc: 'Malé tvary terénu se teď hledají podle výšky nad okolním svahem, takže se najdou i na svahu, kde je dřívější verze přehlížela. Prohlubně se strmými stěnami se kreslí jako jáma (112). Tvary těsně u cest, vody a budov se vynechávají — bývají to náspy a výkopy.',
+    note: 'Česká výšková data jsou řídká: tvary kolem jednoho metru se v nich často ztrácejí a některé nálezy mohou být plané. Berte je jako tipy k ověření v terénu.',
+  },
+  {
+    icon: <GullyIcon />,
+    title: 'Erozní rýhy',
+    desc: 'Zářezy ve svahu hluboké aspoň 1 m a dlouhé aspoň 30 m se nově kreslí jako erozní rýha (107). Najdete je v PNG i v GPKG pro OOMapper a vypínají se spolu s vrstevnicemi. Ve sprintovém měřítku 1:4 000 se nekreslí.',
+  },
+  {
+    icon: '〰',
+    title: 'Méně zbytečných pomocných vrstevnic',
+    desc: 'Pomocné vrstevnice (103) se kreslí jen tam, kde opravdu upřesňují tvar terénu, a ne jako další vrstevnice po celém svahu. Mapa je čitelnější a blíž pravidlům ISOM 2017-2.',
+  },
+  {
+    icon: '🌲',
+    title: 'Přesnější vegetace',
+    desc: 'Výchozí hranice výšky porostu jsou nově 8 a 14 m (dříve 6 a 12 m) — vyšly tak při srovnání se skutečnou mapou pro orientační běh. Vlastní hodnoty si můžete dál nastavit v parametrech.',
+  },
+  {
+    icon: '⬇',
+    title: 'Stahování a velké oblasti',
+    desc: 'Vybrat můžete oblast do 7 × 7 km. Velké oblasti si zachovají víc detailů, protože se data už neředí náhodně. Dlaždice z ČÚZK se stahují po dvou naráz. Ze ZABAGED se nově berou i liniové skupiny balvanů (207).',
+  },
+];
+
 const NEWS_1_5 = [
   {
     icon: '🌐',
@@ -89,6 +141,7 @@ const NEWS_1_5 = [
 
 // Historie verzí, nejnovější první. date = měsíc vydání (YYYY-MM), nepovinné.
 export const RELEASES = [
+  { version: '1.6', items: NEWS_1_6 },
   { version: '1.5', items: NEWS_1_5 },
 ];
 APP_VERSION = RELEASES[0].version;

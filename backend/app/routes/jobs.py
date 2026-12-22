@@ -3,6 +3,7 @@ routes/jobs.py — FastAPI endpointy pro správu jobů.
 Joby se ukládají na disk (JSON) aby přežily restart kontejneru.
 """
 import os
+import re
 import uuid
 import hashlib
 import json
@@ -16,7 +17,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..core.job_store import JOBS_DIR, job_path as _job_path, read_job as _read_job, write_job as _write_job
-from ..core.cleanup import purge_job_inputs, purge_job_outputs, release_job
+from ..core.cleanup import DOWNLOAD_SUBDIRS, purge_job_inputs, purge_job_outputs, release_job
 
 router = APIRouter()
 # Jeden job má ve špičce ~1,5–2 GB RAM → při 8 GB stačí 2 souběžné joby
@@ -157,11 +158,49 @@ async def _run_job_subprocess(job_id: str, job_dir: str):
             _job_semaphore.release()
 
 
-def _save_file(upload: UploadFile, dest_dir: str) -> str:
-    path = os.path.join(dest_dir, upload.filename)
+LIDAR_EXTS = (".las", ".laz", ".tif", ".tiff")
+SHAPE_EXTS = (".shp", ".dbf", ".shx", ".prj", ".cpg", ".qpj")
+
+
+def _safe_filename(raw: str | None, allowed_exts: tuple[str, ...]) -> str:
+    """Název souboru od klienta → bezpečný název uvnitř job_dir.
+
+    Klient může poslat cokoli (absolutní cestu, ../, \\ z Windows) —
+    os.path.join by s tím zapsal soubor kamkoli na disk (třeba přes
+    zdrojáky appky). Bere se jen holé jméno, povolené znaky a přípony."""
+    name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", name).lstrip(".")
+    if not name or not name.lower().endswith(allowed_exts):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Nepodporovaný soubor „{raw}“ (povoleno: {', '.join(allowed_exts)}).",
+        )
+    return name[:200]
+
+
+def _save_file(upload: UploadFile, dest_dir: str, allowed_exts: tuple[str, ...]) -> str:
+    name = _safe_filename(upload.filename, allowed_exts)
+    base = os.path.realpath(dest_dir)
+    path = os.path.realpath(os.path.join(base, name))
+    if os.path.dirname(path) != base:  # pojistka, po _safe_filename nenastane
+        raise HTTPException(status_code=422, detail="Neplatný název souboru.")
     with open(path, "wb") as f:
         shutil.copyfileobj(upload.file, f)
     return path
+
+
+def _resolve_server_path(raw: str | None) -> str | None:
+    """Cesta k datům staženým přes /download/* — povolená jen uvnitř
+    JOBS_DIR/<cuzk|poland|austria|italy|auto>/<dl_id>/. Cokoli jiného
+    (libovolný soubor na serveru) se ignoruje, jako by nebyla zadána."""
+    if not raw:
+        return None
+    real = os.path.realpath(raw)
+    for sub in DOWNLOAD_SUBDIRS:
+        base = os.path.realpath(os.path.join(JOBS_DIR, sub)) + os.sep
+        if real.startswith(base) and os.sep in real[len(base):]:
+            return real
+    return None
 
 
 @router.post("/jobs")
@@ -180,44 +219,51 @@ async def create_job(
     job_dir = os.path.join(JOBS_DIR, job_id)
     os.makedirs(job_dir, exist_ok=True)
 
-    # Stažená data se po doběhnutí jobu mažou (core/cleanup.py) — další
-    # generování ze stejného downloadu musí data stáhnout znovu.
-    if dtm_server_path and not os.path.exists(dtm_server_path) and not (dtm and dtm.filename):
+    # Serverové cesty jen ze složek stažených dat — cizí cesta = jako by neexistovala
+    dtm_server = _resolve_server_path(dtm_server_path)
+    dsm_server = _resolve_server_path(dsm_server_path)
+
+    try:
+        # Stažená data se po doběhnutí jobu mažou (core/cleanup.py) — další
+        # generování ze stejného downloadu musí data stáhnout znovu.
+        if dtm_server_path and not (dtm_server and os.path.isfile(dtm_server)) \
+                and not (dtm and dtm.filename):
+            raise HTTPException(
+                status_code=410,
+                detail="Stažená data už byla po předchozím generování smazána — stáhni prosím oblast znovu.",
+            )
+
+        # DTM — buď serverová cesta nebo upload
+        if dtm_server and os.path.isfile(dtm_server):
+            dtm_path = dtm_server
+        elif dtm and dtm.filename:
+            dtm_path = _save_file(dtm, job_dir, LIDAR_EXTS)
+        else:
+            raise HTTPException(status_code=422, detail="Chybí DTM soubor nebo cesta.")
+
+        # DSM — buď serverová cesta nebo upload (volitelný)
+        if dsm_server and os.path.isfile(dsm_server):
+            dsm_path = dsm_server
+        elif dsm and dsm.filename:
+            dsm_path = _save_file(dsm, job_dir, LIDAR_EXTS)
+        else:
+            dsm_path = dtm_path  # fallback: pipeline zvládne i bez DSM
+
+        # Sidecar soubory (.dbf, .shx, .prj) ulož do stejné složky jako .shp
+        # aby je geopandas/fiona při read_file() automaticky našlo podle názvu
+        for f in zabaged_sidecar:
+            if f.filename:
+                _save_file(f, job_dir, SHAPE_EXTS)
+        for f in isom_sidecar:
+            if f.filename:
+                _save_file(f, job_dir, SHAPE_EXTS)
+
+        # .shp soubory — ty se předají do pipeline jako cesty
+        zabaged_paths = [_save_file(f, job_dir, (".shp",)) for f in zabaged if f.filename]
+        isom_paths = [_save_file(f, job_dir, (".shp",)) for f in isom if f.filename]
+    except BaseException:
         shutil.rmtree(job_dir, ignore_errors=True)
-        raise HTTPException(
-            status_code=410,
-            detail="Stažená data už byla po předchozím generování smazána — stáhni prosím oblast znovu.",
-        )
-
-    # DTM — buď serverová cesta nebo upload
-    if dtm_server_path and os.path.exists(dtm_server_path):
-        dtm_path = dtm_server_path
-    elif dtm and dtm.filename:
-        dtm_path = _save_file(dtm, job_dir)
-    else:
-        shutil.rmtree(job_dir, ignore_errors=True)
-        raise HTTPException(status_code=422, detail="Chybí DTM soubor nebo cesta.")
-
-    # DSM — buď serverová cesta nebo upload (volitelný)
-    if dsm_server_path and os.path.exists(dsm_server_path):
-        dsm_path = dsm_server_path
-    elif dsm and dsm.filename:
-        dsm_path = _save_file(dsm, job_dir)
-    else:
-        dsm_path = dtm_path  # fallback: pipeline zvládne i bez DSM
-
-    # Sidecar soubory (.dbf, .shx, .prj) ulož do stejné složky jako .shp
-    # aby je geopandas/fiona při read_file() automaticky našlo podle názvu
-    for f in zabaged_sidecar:
-        if f.filename:
-            _save_file(f, job_dir)
-    for f in isom_sidecar:
-        if f.filename:
-            _save_file(f, job_dir)
-
-    # .shp soubory — ty se předají do pipeline jako cesty
-    zabaged_paths = [_save_file(f, job_dir) for f in zabaged if f.filename]
-    isom_paths = [_save_file(f, job_dir) for f in isom if f.filename]
+        raise
 
     try:
         params_dict = json.loads(params)
@@ -369,17 +415,29 @@ async def get_gpkg(job_id: str, codes: str | None = None):
     sel_hash = hashlib.sha1(",".join(selected).encode()).hexdigest()[:10]
     filtered_path = os.path.join(os.path.dirname(gpkg_path), f"{job_id}_OOM_sel_{sel_hash}.gpkg")
     if not os.path.exists(filtered_path):
-        from ..core.exporter import filter_gpkg
-        tmp_path = filtered_path + ".tmp.gpkg"
+        # Vlastní proces (geopandas nezůstane v paměti hlavního procesu) i vlastní
+        # dočasný soubor — souběžné požadavky si ho nepřepíšou.
+        tmp_path = f"{filtered_path}.{uuid.uuid4().hex[:8]}.tmp.gpkg"
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "app.core.run_filter_gpkg_process",
+            gpkg_path, tmp_path, ",".join(selected),
+            cwd=os.getcwd(),
+        )
         try:
-            written = await asyncio.to_thread(filter_gpkg, gpkg_path, tmp_path, selected)
-        except Exception as e:
+            await proc.wait()
+        except asyncio.CancelledError:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
-            raise HTTPException(status_code=500, detail=f"Filtrování GPKG selhalo: {e}")
-        if written == 0:
+            raise
+        if proc.returncode != 0:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
+            raise HTTPException(status_code=500,
+                                detail=f"Filtrování GPKG selhalo (kód {proc.returncode}).")
+        if not os.path.exists(tmp_path):
             raise HTTPException(status_code=404, detail="Vybrané vrstvy neobsahují žádná data.")
         os.replace(tmp_path, filtered_path)
     return FileResponse(filtered_path, media_type="application/geopackage+sqlite3",

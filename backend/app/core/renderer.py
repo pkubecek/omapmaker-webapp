@@ -20,7 +20,7 @@ from shapely.ops import unary_union
 from shapely import affinity
 import geopandas as gpd
 import pandas as pd
-from scipy.ndimage import binary_dilation, gaussian_filter, maximum_filter, minimum_filter
+from scipy.ndimage import distance_transform_edt, map_coordinates
 from pyproj import Transformer
 
 from .symbols import SymbolLibrary, plot_symbol
@@ -72,27 +72,106 @@ def _generate_contours_for_levels(padded_grid, levels, transform_info, clip_geom
     return gdf
 
 
+# Pomocné vrstevnice (ISOM 103): jen kde tvar terénu z běžných vrstevnic nevyplývá.
+# Hodnoty jsou metry v terénu pro 1:15 000 (základ ISOM), pro sprint se zmenší.
+FORM_LINE_SHIFT_M = 8.0        # o kolik se čára musí aspoň jednou odchýlit od očekávané polohy
+FORM_LINE_SHIFT_KEEP_M = 3.0   # ... a po jaké odchylce ještě pokračuje
+FORM_LINE_MIN_GAP_M = 20.0     # menší rozestup vrstevnic → čára by se mezi ně nevešla
+FORM_LINE_JOIN_M = 15.0        # kratší přerušení se překlenou, ať nevznikají útržky
+FORM_LINE_REACH_M = 60.0       # vzdálenější vrstevnice už očekávaný tvar neurčuje
+FORM_LINE_RING_M = 150.0       # větší uzavřená čára se posuzuje po úsecích jako otevřená
+
+
+def _form_line_shift(dem, px, interval):
+    """
+    O kolik metrů v terénu je bod posunutý proti místu, kde by ho čtenář čekal
+    podle sousedních vrstevnic (rovnoměrný sklon mezi nimi), a rozestup těch
+    vrstevnic. Vrací (shift, gap) ve tvaru `dem`.
+    """
+    valid = np.isfinite(dem)
+    shift, gap = np.zeros(dem.shape), np.zeros(dem.shape)
+    if not valid.any():
+        return shift, gap
+    band = np.where(valid, np.floor(np.where(valid, dem, 0) / interval), np.nan)
+    # vzdálenost k místu bez dat — tam průběh sousední vrstevnice neznáme
+    edge = distance_transform_edt(np.pad(valid, 1))[1:-1, 1:-1] * px
+    far = FORM_LINE_REACH_M
+    for k in np.unique(band[valid]):
+        sel = band == k
+        dist = []
+        for other in (band < k, band > k):
+            dist.append(np.minimum(distance_transform_edt(~other)[sel] * px, far)
+                        if other.any() else np.full(int(sel.sum()), far))
+        lo, hi = dist
+        total = lo + hi
+        frac = dem[sel] / interval - k
+        d = np.abs(frac - lo / total) * np.minimum(total, far)
+        d[np.maximum(lo, hi) > edge[sel]] = 0.0
+        shift[sel], gap[sel] = d, total
+    return shift, gap
+
+
+def _select_form_lines(gdf, dem, origin, step, interval, terrain_factor=1.0):
+    """
+    Z vrstevnic v polovině intervalu vybere jen úseky, které říkají něco navíc
+    (ISOM 103: ne jako mezivrstevnice). Uzavřené kroužky na plochých kupách a ve
+    sníženinách zůstávají celé. Délku a velikost hlídá až prune_contours.
+    """
+    if gdf.empty:
+        return gdf
+    coarse = max(1, int(round(2.0 * terrain_factor / step)))   # 2 m stačí, je to řádově rychlejší
+    px = step * coarse
+    shift, gap = _form_line_shift(dem[::coarse, ::coarse], px / terrain_factor, interval)
+
+    lines, elevs = [], []
+    gdf = gdf.explode(index_parts=False, ignore_index=True)
+    for line, elev in zip(gdf.geometry, gdf["elev"]):
+        if line.geom_type != "LineString" or len(line.coords) < 3:
+            continue
+        xy = np.asarray(line.coords)
+        at = [(xy[:, 0] - origin[0]) / px, (xy[:, 1] - origin[1]) / px]
+        s = map_coordinates(shift, at, order=1, mode="nearest")
+        g = map_coordinates(gap, at, order=1, mode="nearest")
+        if line.is_closed:
+            size = np.ptp(xy, axis=0).max() / terrain_factor
+            if size < FORM_LINE_RING_M and line.length / terrain_factor < 2 * FORM_LINE_RING_M:
+                if np.median(g) >= FORM_LINE_MIN_GAP_M:
+                    lines.append(line)
+                    elevs.append(elev)
+                continue
+        ok = (s >= FORM_LINE_SHIFT_KEEP_M) & (g >= FORM_LINE_MIN_GAP_M)
+        if not ok.any():
+            continue
+        if line.is_closed and not ok.all():
+            # začátek kruhu mimo vybraný úsek, ať ho nerozdělí na dva
+            i0 = int(np.argmin(ok))
+            xy = np.vstack([xy[i0:-1], xy[:i0 + 1]])
+            s, ok = np.r_[s[i0:-1], s[:i0 + 1]], np.r_[ok[i0:-1], ok[:i0 + 1]]
+        along = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))] / terrain_factor
+        idx = np.flatnonzero(ok)
+        breaks = np.flatnonzero(np.diff(along[idx]) > FORM_LINE_JOIN_M)
+        for a, b in zip(np.r_[idx[0], idx[breaks + 1]], np.r_[idx[breaks], idx[-1]]):
+            if b > a and s[a:b + 1].max() >= FORM_LINE_SHIFT_M:
+                lines.append(LineString(xy[a:b + 1]))
+                elevs.append(elev)
+    if not lines:
+        return gpd.GeoDataFrame({"elev": []}, geometry=[], crs=gdf.crs)
+    return gpd.GeoDataFrame({"elev": elevs}, geometry=lines, crs=gdf.crs)
+
+
 def generate_contour_layers(grid_x, grid_y, dmr_grid, clip_polygon=None,
-                             progress_cb=None, interval=5.0, detail_grid=None) -> dict:
+                             progress_cb=None, interval=5.0, scale=15_000) -> dict:
     """
     Generuje vrstevnice (základní `interval` m, hlavní 5x interval, pomocné interval/2).
     Výchozí interval je 5 m (hlavní 25 m, pomocné 2.5 m) — zachováno jako default.
 
-    `dmr_grid` — grid použitý pro VYKRESLENÍ čar (obvykle vyhlazený gaussovským
-    filtrem, aby byly čáry hladké).
-    `detail_grid` — nepovinný, méně/nevyhlazený grid (stejného tvaru jako dmr_grid)
-    použitý jen pro DETEKCI, kde je terénní detail pro pomocné vrstevnice. Pokud
-    se pro detekci použije stejně vyhlazený grid jako pro kreslení, jemné útvary
-    (menší než vyhlazovací jádro) v datech zmizí ještě před detekcí a pomocné
-    vrstevnice se pak neobjeví ani v mírném svahu s jemným reliéfem. Když
-    `detail_grid` není zadaný, použije se `dmr_grid` (původní chování).
+    `dmr_grid` — vyhlazený grid, ze kterého se čáry kreslí i vybírají pomocné.
+    `scale` — měřítko, pro které platí rozměry ISOM (geo_ref.isom_scale).
     Vrátí dict: { 'base': GDF, 'major': GDF, 'minor': GDF }
     """
     interval = float(interval) if interval else 5.0
     major_interval = interval * 5
     minor_interval = interval / 2
-    if detail_grid is None:
-        detail_grid = dmr_grid
     def _cb(msg):
         if progress_cb:
             progress_cb(msg)
@@ -122,86 +201,50 @@ def generate_contour_layers(grid_x, grid_y, dmr_grid, clip_polygon=None,
                              np.ceil(max_z / interval) * interval + 1, interval)
     base_levels = np.setdiff1d(base_levels, major_levels)
 
-    # Pomocné vrstevnice — kreslí se tam, kde je terénní detail, který by základní
-    # interval sám přeskočil (hrbolek, terasa, prohlubeň...). Kritéria jsou v
-    # reálných jednotkách (metry, stupně) vázaných na zvolený interval — ne
-    # relativní percentily napříč celým gridem, které nemají žádný vztah ke
-    # skutečné velikosti detailu a navíc kolabují na "nikde", pokud grid
-    # obsahuje jediný NaN.
-    #
-    # Reliéf se měří z dat OČIŠTĚNÝCH od celkového trendu svahu (regional_trend
-    # = hodně vyhlazená verze terénu), ne z čistého max-min. Bez tohohle by
-    # samotný sklon (15 m okno × tan(sklon) = "umělý" rozdíl výšek) na strmějším
-    # svahu snadno překročil práh sám o sobě bez jakéhokoliv skutečného útvaru,
-    # zatímco na mírném svahu by naopak musel veškerý rozdíl pocházet ze
-    # skutečného detailu — a jemné útvary by tak na mírných svazích práh
-    # nedosahovaly. Po odečtení trendu měří local_relief jen to, co ve svahu
-    # skutečně "vyčnívá", nezávisle na tom, jak strmý je podklad.
-    DETAIL_WINDOW_M = 15.0        # velikost okolí pro hodnocení lokálního reliéfu (m)
-    DETAIL_RELIEF_FRACTION = 0.15  # zbytkový (detrendovaný) rozdíl výšek musí být aspoň tato část intervalu
-    TREND_WINDOW_M = 40.0          # měřítko, na kterém se počítá "celkový trend" svahu k odečtení
-    MAX_SLOPE_DEG = 25.0           # nad tímto sklonem už hustota base/major stačí sama
-
-    detail_valid_mask = (detail_grid > 0) & (~np.isnan(detail_grid))
-    detail_plot = np.where(detail_valid_mask, detail_grid, np.nan)
-
-    gy, gx_g = np.gradient(detail_grid)
-    slope_ratio = np.hypot(gx_g / max(px_step_x, 1e-6), gy / max(px_step_y, 1e-6))
-    slope_deg = np.degrees(np.arctan(slope_ratio))
-
-    if np.any(detail_valid_mask):
-        fill_value = float(np.nanmean(detail_plot))
-        dmr_filled = np.where(detail_valid_mask, detail_plot, fill_value)
-
-        window_px = max(3, int(round(DETAIL_WINDOW_M / max(px_step_x, 1e-6))))
-        if window_px % 2 == 0:
-            window_px += 1  # liché okno kvůli symetrii filtru
-
-        trend_sigma_px = max(1.0, TREND_WINDOW_M / max(px_step_x, 1e-6))
-        regional_trend = gaussian_filter(dmr_filled, sigma=trend_sigma_px, mode="nearest")
-        residual = dmr_filled - regional_trend  # jen lokální detail, bez vlivu celkového sklonu
-
-        local_max = maximum_filter(residual, size=window_px, mode="nearest")
-        local_min = minimum_filter(residual, size=window_px, mode="nearest")
-        local_relief = local_max - local_min
-
-        # U okraje gridu je odhad regionálního trendu nespolehlivý (gaussovské
-        # vyhlazení tam nemá dost dat na obě strany), což může vyrobit falešný
-        # reziduál i na naprosto rovnoměrném svahu bez jakéhokoliv detailu.
-        # Radši v tomhle okrajovém pruhu pomocné vrstevnice nenabízet —
-        # základní/hlavní vrstevnice tam kreslí dál normálně.
-        edge_margin_px = int(round(1.5 * trend_sigma_px))
-        edge_safe_mask = np.ones_like(detail_grid, dtype=bool)
-        if edge_margin_px > 0:
-            edge_safe_mask[:edge_margin_px, :] = False
-            edge_safe_mask[-edge_margin_px:, :] = False
-            edge_safe_mask[:, :edge_margin_px] = False
-            edge_safe_mask[:, -edge_margin_px:] = False
-
-        combined_mask = (
-            (local_relief >= interval * DETAIL_RELIEF_FRACTION)
-            & (slope_deg < MAX_SLOPE_DEG)
-            & detail_valid_mask
-            & valid_mask
-            & edge_safe_mask
-        )
-    else:
-        combined_mask = np.zeros_like(dmr_grid, dtype=bool)
-
-    dilated = binary_dilation(combined_mask, iterations=2)
-    dmr_minor = np.where(dilated, dmr_plot, np.nan)
-    dmr_padded_minor = np.pad(dmr_minor, pad_width=pad, mode="edge")
-
     minor_levels = np.arange(np.floor(min_z / minor_interval) * minor_interval,
                               np.ceil(max_z / minor_interval) * minor_interval + 1, minor_interval)
     minor_levels = np.setdiff1d(minor_levels, np.union1d(major_levels, base_levels))
 
+    # Pomocné vrstevnice jen tam, kde tvar z běžných vrstevnic nevyplývá
+    minor = _select_form_lines(
+        _generate_contours_for_levels(dmr_padded, minor_levels, transform_info, clip_geom),
+        dmr_plot, (min_x, min_y), px_step_x, interval, terrain_factor=scale / 15_000)
 
     return {
         "base": _generate_contours_for_levels(dmr_padded, base_levels, transform_info, clip_geom),
         "major": _generate_contours_for_levels(dmr_padded, major_levels, transform_info, clip_geom),
-        "minor": _generate_contours_for_levels(dmr_padded_minor, minor_levels, transform_info, clip_geom),
+        "minor": minor,
     }
+
+
+# Minimální rozměry na mapě (mm): uzavřená vrstevnice / pomocná (ISOM 101, 103),
+# otevřená pomocná = aspoň dvě čárky (2 × 2 mm + mezera). Platí pro měřítko z
+# geo_ref.isom_scale — 1,1 mm je 16,5 m v terénu i na mapě 1:10 000.
+MIN_CLOSED_MM = {"base": 0.9, "major": 0.9, "minor": 1.1}
+MIN_OPEN_FORM_LINE_MM = 4.2
+
+
+def prune_contours(contour_layers: dict, extent: tuple, scale=10_000) -> dict:
+    """Vypustí vrstevnice pod minimálním rozměrem: malé uzavřené kroužky (šum;
+    skutečné malé tvary kreslí bodové symboly 109/111) a krátké útržky pomocných.
+    Čáry končící na okraji dlaždice zůstávají — pokračují v sousední."""
+    minx, maxx, miny, maxy = extent
+    out = {}
+    for key, gdf in contour_layers.items():
+        if gdf is None or gdf.empty:
+            out[key] = gdf
+            continue
+        gdf = gdf.explode(index_parts=False, ignore_index=True)
+        b = gdf.geometry.bounds
+        closed = gdf.geometry.is_closed.to_numpy()
+        size = np.maximum(b["maxx"] - b["minx"], b["maxy"] - b["miny"]).to_numpy()
+        at_edge = ((b["minx"] < minx + 2) | (b["maxx"] > maxx - 2)
+                   | (b["miny"] < miny + 2) | (b["maxy"] > maxy - 2)).to_numpy()
+        keep = ~closed | (size >= MIN_CLOSED_MM[key] / 1000 * scale)
+        if key == "minor":
+            keep &= closed | at_edge | (gdf.length.to_numpy() >= MIN_OPEN_FORM_LINE_MM / 1000 * scale)
+        out[key] = gdf[keep].reset_index(drop=True)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -228,7 +271,8 @@ def find_slope_lines(contour_layers: dict, grid_x, grid_y, dem, scale=10_000,
     `dem` = grid, ze kterého se vrstevnice kreslily (stejný tvar jako grid_x).
     Vrací GeoDataFrame krátkých úseček se sloupcem `layer` (base/major/minor).
     """
-    from matplotlib.path import Path as MplPath
+    from rasterio.features import rasterize
+    from rasterio.transform import Affine
     from shapely.strtree import STRtree
 
     min_diam = max(float(min_diameter_m or 0), SLOPE_MIN_DIAMETER_MM / 1000 * scale)
@@ -236,6 +280,8 @@ def find_slope_lines(contour_layers: dict, grid_x, grid_y, dem, scale=10_000,
 
     xs = grid_x[:, 0]
     ys = grid_y[0, :]
+    dx = (xs[-1] - xs[0]) / (len(xs) - 1)
+    dy = (ys[-1] - ys[0]) / (len(ys) - 1)
     valid = np.isfinite(dem) & (dem > 0)
 
     pits = []   # (polygon, layer_key, ring)
@@ -257,11 +303,14 @@ def find_slope_lines(contour_layers: dict, grid_x, grid_y, dem, scale=10_000,
             iy = np.where((ys >= y0) & (ys <= y1))[0]
             if ix.size == 0 or iy.size == 0:
                 continue
-            sub_x, sub_y = np.meshgrid(xs[ix], ys[iy], indexing="ij")
-            inside = MplPath(np.asarray(ring.coords)).contains_points(
-                np.column_stack((sub_x.ravel(), sub_y.ravel()))).reshape(sub_x.shape)
-            sub = dem[np.ix_(ix, iy)]
-            vals = sub[inside & valid[np.ix_(ix, iy)]]
+            # Rasterizace místo testu každého pixelu proti každému vrcholu
+            # (u vrstevnice kolem celého kopce to trvalo minuty)
+            win = np.s_[ix[0]:ix[-1] + 1, iy[0]:iy[-1] + 1]
+            inside = rasterize(
+                [(poly, 1)], out_shape=(iy.size, ix.size), dtype=np.uint8,
+                transform=Affine(dx, 0, xs[ix[0]] - dx / 2, 0, dy, ys[iy[0]] - dy / 2),
+            ).T.astype(bool)
+            vals = dem[win][inside & valid[win]]
             if vals.size < 4 or np.mean(vals) >= elev:
                 continue
             pits.append((poly, layer_key, ring))
@@ -415,6 +464,8 @@ def render_map(
     contour_layers,
     depressions,
     knolls,
+    pits=None,
+    gullies=None,
     gdf_osm,
     zabaged_gdfs,
     isom_gdfs,
@@ -589,6 +640,10 @@ def render_map(
             _cb("Kreslím kupky...")
             kno_gdf = gpd.GeoDataFrame(geometry=knolls, crs=current_crs)
             plot_symbol(ax, "sym109", kno_gdf, 21, sym_library, current_crs, scale=scale)
+        for sym_key, geoms in (("sym112", pits), ("sym107", gullies)):
+            if geoms and (selected_codes is None or _oom_isom_code(sym_key) in selected_codes):
+                plot_symbol(ax, sym_key, gpd.GeoDataFrame(geometry=geoms, crs=current_crs), 21,
+                            sym_library, current_crs, scale=scale)
 
     # Vektorové vrstvy (OSM + ZABAGED + ISOM)
     # Volá se vždy — add_vector_layers si poradí s prázdným gdf_osm,

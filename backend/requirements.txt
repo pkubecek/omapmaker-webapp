@@ -1,8 +1,6 @@
-fastapi==0.111.0
+fastapi==0.168.2
 uvicorn[standard]==0.29.0
-python-multipart==0.0.9
-aiofiles==23.2.1
-psutil
+python-multipart==0.0.36
 # GIS / LiDAR
 laspy[lazrs]==2.5.3
 numpy>=1.26.0
@@ -19,9 +17,6 @@ scikit-image>=0.22.0
 pillow>=10.0.0
 matplotlib>=3.8.0
 pandas>=2.1.0
-
-# Terrain analysis
-pysheds==0.4
 
 # SVG symbol parsing
 svgpath2mpl==1.0.0

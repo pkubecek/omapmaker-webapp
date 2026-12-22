@@ -33,6 +33,7 @@ import requests
 from pyproj import CRS, Transformer
 
 from .cancellation import DownloadCancelled
+from .laz_thin import CellMeanLazWriter, cell_size
 
 PIXEL_M = 1.0
 BUFFER_M = 50.0
@@ -592,11 +593,11 @@ def native_epsg(key, bbox):
 # Zápis LAZ
 # ---------------------------------------------------------------------------
 
-def grid_to_laz(arr, grid, out_path, classification, cb=None):
-    """Mozaiku zapíše jako LAZ po řádkových blocích."""
+def grid_to_laz(arr, grid, out_path, kind, cb=None):
+    """Mozaiku zapíše jako LAZ po řádkových blocích, zprůměrovanou po buňkách
+    (laz_thin) — do 10 km² zůstává 1 m, u větších oblastí hrubší."""
     import laspy
-    valid = np.isfinite(arr)
-    n_total = int(valid.sum())
+    n_total = int(np.isfinite(arr).sum())
     if n_total == 0:
         return False
     header = laspy.LasHeader(point_format=0, version="1.2")
@@ -605,20 +606,17 @@ def grid_to_laz(arr, grid, out_path, classification, cb=None):
     header.add_crs(CRS.from_epsg(grid.epsg))
     px = PIXEL_M
     block = max(1, 2_000_000 // max(1, grid.W))
-    with laspy.open(out_path, mode="w", header=header) as w:
+    block += -block % 6      # násobek 1,5 i 2 m, ať se buňky na švu bloků nedělí
+    with CellMeanLazWriter(out_path, header, kind, cell_size(kind, grid.area_km2)) as w:
         for r0 in range(0, grid.H, block):
             sub = arr[r0:r0 + block]
             rows, cols = np.nonzero(np.isfinite(sub))
-            if rows.size == 0:
-                continue
-            pts = laspy.ScaleAwarePointRecord.zeros(rows.size, header=header)
-            pts.x = grid.x0 + (cols + 0.5) * px
-            pts.y = grid.y1 - (r0 + rows + 0.5) * px
-            pts.z = sub[rows, cols].astype(np.float64)
-            pts.classification = np.full(rows.size, classification, dtype=np.uint8)
-            w.write_points(pts)
+            w.write(grid.x0 + (cols + 0.5) * px, grid.y1 - (r0 + rows + 0.5) * px,
+                    sub[rows, cols].astype(np.float64),
+                    np.full(rows.size, 2 if kind == "dtm" else 1, dtype=np.uint8))
+            w.end_source()
     if cb:
-        cb(f"Zapsáno {n_total:,} bodů → {os.path.basename(out_path)}")
+        cb(f"Zapsáno {w.written:,} bodů → {os.path.basename(out_path)}")
     return True
 
 
@@ -676,11 +674,11 @@ def download_raster(bbox, out_dir, keys, target_epsg, progress_cb=None, cancel_c
         cb(f"Varování: DMR pokrývá {cover:.0%} oblasti")
 
     dmr_path = os.path.join(out_dir, "RASTER_DMR_merged.laz")
-    grid_to_laz(ctx.dtm, grid, dmr_path, 2, cb)
+    grid_to_laz(ctx.dtm, grid, dmr_path, "dtm", cb)
     dmp_path = ""
     if np.isfinite(ctx.dsm).any():
         dmp_path = os.path.join(out_dir, "RASTER_DMP_merged.laz")
-        grid_to_laz(ctx.dsm, grid, dmp_path, 1, cb)
+        grid_to_laz(ctx.dsm, grid, dmp_path, "dsm", cb)
     else:
         cb("DMP není k dispozici — mapa bude bez vegetace.")
 

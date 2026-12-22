@@ -337,6 +337,13 @@ def add_vector_layers(
             pm("sym207", 56, None, cgdf, to_mask=False)
         elif zab("SkupinaBalvanu_b") is not None:
             pm("sym207", 56, None, zab("SkupinaBalvanu_b"), to_mask=False)
+        if cgdf is None and zab("SkupinaBalvanu_l") is not None:
+            # liniová skupina → bodové značky po 25 m, nejmíň jedna uprostřed
+            pts = []
+            for line in zab("SkupinaBalvanu_l").geometry.explode(index_parts=False):
+                n = max(1, int(line.length // 25))
+                pts += [line.interpolate((k + 0.5) / n, normalized=True) for k in range(n)]
+            pm("sym207", 56, None, gpd.GeoDataFrame(geometry=pts, crs=current_crs), to_mask=False)
 
         # 208, 209
         for code, sym in [("208", "sym208"), ("209", "sym209")]:
