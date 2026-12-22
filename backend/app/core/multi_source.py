@@ -19,6 +19,7 @@ import numpy as np
 from pyproj import CRS, Transformer
 
 from .cancellation import DownloadCancelled
+from .laz_thin import CellMeanLazWriter, cell_size
 from . import raster_sources as rs
 
 LEGACY_EPSG = {"cz": 5514, "pl": 2180, "it-sicily": 25833}
@@ -76,7 +77,7 @@ def _horizontal(crs):
     return crs
 
 
-def merge_laz(inputs, out_path, target_epsg, clip, cb=None, cancel_check=None):
+def merge_laz(inputs, out_path, target_epsg, clip, cb=None, cancel_check=None, kind="dtm"):
     """
     inputs: [(path, default_epsg)] v pořadí priority.
     clip: (minx, miny, maxx, maxy) v target_epsg.
@@ -97,7 +98,8 @@ def merge_laz(inputs, out_path, target_epsg, clip, cb=None, cancel_check=None):
     header.add_crs(target)
     total = 0
 
-    with laspy.open(out_path, mode="w", header=header) as writer:
+    cell = cell_size(kind, (maxx - minx) * (maxy - miny) / 1e6)
+    with CellMeanLazWriter(out_path, header, kind, cell) as writer:
         for path, default_epsg in inputs:
             if not path or not os.path.exists(path):
                 continue
@@ -143,11 +145,9 @@ def merge_laz(inputs, out_path, target_epsg, clip, cb=None, cancel_check=None):
                         continue
                     x, y, z, c, ci, ri = x[keep], y[keep], z[keep], c[keep], ci[keep], ri[keep]
                     added[ri, ci] = True
-                    pts = laspy.ScaleAwarePointRecord.zeros(x.size, header=header)
-                    pts.x, pts.y, pts.z = x, y, z
-                    pts.classification = np.minimum(c, 31)
-                    writer.write_points(pts)
+                    writer.write(x, y, z, np.minimum(c, 31))
                     n_src += x.size
+            writer.end_source()
             total += n_src
             if cb:
                 cb(f"  {os.path.basename(path)}: {n_src:,} bodů")
@@ -233,7 +233,7 @@ def download_auto(bbox, out_dir, dsm_type="DMPOK", group=None, progress_cb=None,
     if dmp_inputs:
         cb("Spojuji DMP ze všech zdrojů...")
         dmp_path = os.path.join(out_dir, "AUTO_DMP_merged.laz")
-        if merge_laz(dmp_inputs, dmp_path, target_epsg, clip, cb, cancel_check) == 0:
+        if merge_laz(dmp_inputs, dmp_path, target_epsg, clip, cb, cancel_check, kind="dsm") == 0:
             dmp_path = ""
 
     # dílčí soubory už nepotřebujeme

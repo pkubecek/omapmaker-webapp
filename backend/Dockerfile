@@ -1,8 +1,8 @@
-FROM ghcr.io/osgeo/gdal:ubuntu-small-3.8.4
+# Systémový GDAL/GEOS/PROJ není potřeba — rasterio, fiona, pyogrio, shapely
+# i pyproj si je nesou ve svých balíčcích (wheels).
+FROM python:3.11-slim
 
-RUN apt-get update && apt-get install -y \
-    python3.11 python3.11-dev python3-pip \
-    libexpat1 libgeos-dev libproj-dev \
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -10,7 +10,7 @@ WORKDIR /app
 # zabití jobu ztratí)
 ENV PYTHONUNBUFFERED=1
 COPY requirements.txt .
-RUN python3.11 -m pip install --no-cache-dir -r requirements.txt
+RUN python -m pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 

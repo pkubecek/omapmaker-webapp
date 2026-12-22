@@ -6,18 +6,16 @@ import uuid
 import json
 import shutil
 import math
+import subprocess
+import sys
 import threading
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from ..core.downloader import download_cuzk as _download_cuzk
-from ..core.poland_downloader import download_poland as _download_poland
-from ..core.austria_downloader import download_austria as _download_austria
-from ..core.italy_downloader import download_italy as _download_italy
-from ..core.multi_source import download_auto as _download_auto, sources_for_bbox as _sources_for_bbox
-from ..core.cancellation import DownloadCancelled
-from ..core.memory_utils import release_memory
+# Downloadery (laspy, numpy, rasterio...) se tu NEimportují — běží v podprocesu,
+# ať hlavní proces zůstane malý.
+from ..core.download_store import JOBS_BASE, make_status_helpers as _make_status_helpers
 
 router = APIRouter()
 
@@ -25,34 +23,6 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-def _make_status_helpers(base_dir: str):
-    os.makedirs(base_dir, exist_ok=True)
-
-    def status_path(dl_id):
-        return os.path.join(base_dir, dl_id, "status.json")
-
-    def read_status(dl_id):
-        p = status_path(dl_id)
-        if not os.path.exists(p):
-            return None
-        with open(p) as f:
-            return json.load(f)
-
-    def write_status(dl_id, data):
-        p = status_path(dl_id)
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        # Přes dočasný soubor + os.replace: souběžný read_status (polling
-        # z frontendu) jinak občas trefí zkrácený prázdný soubor → HTTP 500.
-        tmp = f"{p}.{threading.get_ident()}.tmp"
-        with open(tmp, "w") as f:
-            json.dump(data, f)
-        os.replace(tmp, p)
-
-    return read_status, write_status
-
-
-JOBS_BASE = os.environ.get("OMAPMAKER_JOBS_DIR", "./jobs")
 
 _cuzk_read, _cuzk_write = _make_status_helpers(JOBS_BASE + "/cuzk")
 _pl_read,   _pl_write   = _make_status_helpers(JOBS_BASE + "/poland")
@@ -123,61 +93,47 @@ def _check_bbox_size(b: "BboxModel"):
 # Generic background runner
 # ---------------------------------------------------------------------------
 
-def _run_download(dl_id, download_fn, kwargs, read_fn, write_fn, extra_status_fields=None):
-    """Spustí download funkci v threadu, zapisuje stav."""
+def _run_download(dl_id, source, kwargs, read_fn, write_fn):
+    """Spustí stahování v samostatném procesu (core/run_download_process.py),
+    ten zapisuje průběh i výsledek. Vlákno tady jen čeká na konec procesu
+    a řeší zrušení a pád."""
     cancel_event = threading.Event()
     _cancel_events[dl_id] = cancel_event
-    out_dir = kwargs.get("out_dir")
+    out_dir = kwargs["out_dir"]
 
-    def cb(msg):
-        s = read_fn(dl_id) or {}
-        s["step"] = msg
-        s["progress"] = min(s.get("progress", 0) + 5, 90)
-        write_fn(dl_id, s)
+    def _final(status, step, error):
+        write_fn(dl_id, {
+            "status": status, "progress": 0, "step": step,
+            "dmr_path": None, "dmp_path": None, "crs": None, "error": error,
+        })
 
     def _run():
+        proc = None
         try:
-            result = download_fn(progress_cb=cb, cancel_check=cancel_event.is_set, **kwargs)
-            status = {
-                "status": "done",
-                "progress": 100,
-                "step": "Hotovo!",
-                "dmr_path": result.get("dmr_path"),
-                "dmp_path": result.get("dmp_path"),
-                "crs": result.get("crs"),
-                "error": None,
-            }
-            if extra_status_fields:
-                status.update(extra_status_fields)
-            write_fn(dl_id, status)
-        except DownloadCancelled:
-            if out_dir:
+            request_path = os.path.join(out_dir, "request.json")
+            with open(request_path, "w") as f:
+                json.dump(kwargs, f)
+            proc = subprocess.Popen([sys.executable, "-m", "app.core.run_download_process",
+                                     source, dl_id, request_path])
+            while proc.poll() is None:
+                if cancel_event.wait(0.5):
+                    proc.kill()
+                    proc.wait()
+            if cancel_event.is_set():
                 shutil.rmtree(out_dir, ignore_errors=True)
-            write_fn(dl_id, {
-                "status": "cancelled",
-                "progress": 0,
-                "step": "Zrušeno uživatelem.",
-                "dmr_path": None,
-                "dmp_path": None,
-                "crs": None,
-                "error": None,
-            })
+                _final("cancelled", "Zrušeno uživatelem.", None)
+            elif (read_fn(dl_id) or {}).get("status") not in ("done", "error"):
+                # Proces zanikl bez výsledku (typicky nedostatek paměti)
+                _final("error", f"Chyba: stahování skončilo neočekávaně (kód {proc.returncode})",
+                       f"Exit code {proc.returncode}")
         except Exception as e:
             import traceback; traceback.print_exc()
-            write_fn(dl_id, {
-                "status": "error",
-                "progress": 0,
-                "step": f"Chyba: {e}",
-                "dmr_path": None,
-                "dmp_path": None,
-                "crs": None,
-                "error": str(e),
-            })
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            _final("error", f"Chyba: {e}", str(e))
         finally:
             _cancel_events.pop(dl_id, None)
-            # Download běží jako vlákno v HLAVNÍM procesu (laspy/numpy/rasterio
-            # merge dlaždic) — bez tohohle si glibc nechá GB paměti napořád.
-            release_memory()
 
     threading.Thread(target=_run, daemon=True).start()
 
@@ -207,7 +163,7 @@ async def start_cuzk_download(req: CuzkRequest):
     os.makedirs(out_dir, exist_ok=True)
     _cuzk_write(dl_id, {"status": "running", "progress": 0, "step": "Spouštím stahování...",
                          "dmr_path": None, "dmp_path": None, "crs": "EPSG:5514", "error": None})
-    _run_download(dl_id, _download_cuzk,
+    _run_download(dl_id, "cuzk",
                   {"bbox": req.bbox.model_dump(), "dsm_type": req.dsm_type, "out_dir": out_dir},
                   _cuzk_read, _cuzk_write)
     return {"download_id": dl_id}
@@ -246,7 +202,7 @@ async def start_poland_download(req: PolandRequest):
     os.makedirs(out_dir, exist_ok=True)
     _pl_write(dl_id, {"status": "running", "progress": 0, "step": "Spouštím stahování z GUGiK...",
                        "dmr_path": None, "dmp_path": None, "crs": "EPSG:2180", "error": None})
-    _run_download(dl_id, _download_poland,
+    _run_download(dl_id, "poland",
                   {"bbox": req.bbox.model_dump(), "use_lidar_point_cloud": req.use_lidar_point_cloud,
                    "out_dir": out_dir},
                   _pl_read, _pl_write)
@@ -286,7 +242,7 @@ async def start_austria_download(req: AustriaRequest):
     os.makedirs(out_dir, exist_ok=True)
     _at_write(dl_id, {"status": "running", "progress": 0, "step": "Spouštím stahování z BEV...",
                        "dmr_path": None, "dmp_path": None, "crs": "EPSG:3035", "error": None})
-    _run_download(dl_id, _download_austria,
+    _run_download(dl_id, "austria",
                   {"bbox": req.bbox.model_dump(), "out_dir": out_dir},
                   _at_read, _at_write)
     return {"download_id": dl_id}
@@ -319,7 +275,7 @@ async def start_italy_download(req: ItalyRequest):
     os.makedirs(out_dir, exist_ok=True)
     _it_write(dl_id, {"status": "running", "progress": 0, "step": "Spouštím stahování ze SITR (Sicílie)...",
                        "dmr_path": None, "dmp_path": None, "crs": "EPSG:25833", "error": None})
-    _run_download(dl_id, _download_italy,
+    _run_download(dl_id, "italy",
                   {"bbox": req.bbox.model_dump(), "out_dir": out_dir},
                   _it_read, _it_write)
     return {"download_id": dl_id}
@@ -351,6 +307,7 @@ async def cancel_italy_download(dl_id: str):
 @router.get("/download/sources")
 async def get_sources(min_lat: float, min_lon: float, max_lat: float, max_lon: float):
     """Které zdroje výškopisu pokrývají bbox (pro informaci v UI)."""
+    from ..core.multi_source import sources_for_bbox as _sources_for_bbox
     bbox = {"min_lat": min_lat, "min_lon": min_lon, "max_lat": max_lat, "max_lon": max_lon}
     return [{"key": k, "label": lbl, "share": round(sh, 3)} for k, lbl, sh in _sources_for_bbox(bbox)]
 
@@ -362,7 +319,7 @@ async def start_auto_download(req: AutoRequest):
     os.makedirs(out_dir, exist_ok=True)
     _auto_write(dl_id, {"status": "running", "progress": 0, "step": "Hledám zdroje pro oblast...",
                          "dmr_path": None, "dmp_path": None, "crs": None, "error": None})
-    _run_download(dl_id, _download_auto,
+    _run_download(dl_id, "auto",
                   {"bbox": req.bbox.model_dump(), "out_dir": out_dir,
                    "dsm_type": req.dsm_type, "group": req.group},
                   _auto_read, _auto_write)

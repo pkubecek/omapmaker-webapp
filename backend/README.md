@@ -73,7 +73,7 @@ Spustí generování mapy.
   "sigma": 6.5,
   "slope_threshold": 45.0,
   "north_rotation": 5.0,
-  "bins": [1, 2, 6, 12],
+  "bins": [1, 2, 8, 14],
   "layers": {
     "contours": true,
     "rocks": true,
