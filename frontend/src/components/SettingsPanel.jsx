@@ -78,8 +78,11 @@ const S = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: '4px 8px',
     marginBottom: 8,
   },
+  rowEnd: { display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', minWidth: 0, maxWidth: '100%' },
   settingLabel: { fontSize: 12, color: 'var(--text-secondary)' },
   select: {
     fontFamily: 'var(--mono)',
@@ -90,6 +93,7 @@ const S = {
     background: 'var(--surface)',
     color: 'var(--text-primary)',
     cursor: 'pointer',
+    minWidth: 0,
   },
   numInput: {
     fontFamily: 'var(--mono)',
@@ -184,13 +188,13 @@ const TOOLTIPS = {
   paper: 'Formát výstupního PNG. Pokud je vybrán "Extent dat" mapa se ořízne přesně na rozsah dat.',
   contourInterval: 'Základní interval vrstevnic v metrech. Hlavní vrstevnice se kreslí po 5násobku tohoto intervalu, pomocné po jeho polovině. Výchozí 5 m.',
   sigma: 'Míra vyhlazení vrstevnic. Vyšší hodnota = hladší vrstevnice, ale méně detailní. Doporučeno 3–6.',
-  slopeThreshold: 'Minimální sklon terénu (ve stupních) aby byl prvek klasifikován jako skála. Nižší = více skal, ale budou více splývat.',
+  slopeThreshold: 'Od jakého sklonu terénu (ve stupních) se kreslí skála: sráz jako čára, samostatný blok nebo věž jako půdorys. Nižší = více skal.',
   bin1: 'Výška do které je vegetace považována za otevřený prostor (znaky 401 a 403).',
   bin2: 'Výška do které je vegetace klasifikována jako znak (znak 410).',
   bin3: 'Výška do které je vegetace klasifikována jako chůze (znak 408).',
   bin4: 'Výška do které je vegetace klasifikována jako znak 406. Nad touto výškou = les (znak 405).',
   zabaged: 'Vyberte celou sadu shapefile souborů (.shp, .dbf, .shx, .prj). V seznamu se zobrazí jen .shp soubory. Název musí odpovídat vrstvě ZABAGED® (např. "VodniTok.shp")',
-  other: 'Jakákoliv jiná vrstva ve formátu .shp, která svýmnázvem odpovídá danému znaku (např. "301.shp")'
+  other: 'Jakákoliv jiná vrstva ve formátu .shp, která svým názvem odpovídá danému znaku (např. "301.shp")'
 };
 
 // Tooltip komponent
@@ -202,7 +206,9 @@ function Tooltip({ text }) {
 
   const show = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    setPos({ x: r.right + 8, y: r.top });
+    // U pravého okraje by se nevešla → pod ikonu
+    const x = r.right + 8, max = window.innerWidth - 228;
+    setPos({ x: Math.max(8, Math.min(x, max)), y: Math.min(x > max ? r.bottom + 8 : r.top, window.innerHeight - 130) });
     setVisible(true);
   };
   const hide = () => setVisible(false);
@@ -211,6 +217,8 @@ function Tooltip({ text }) {
     <>
       <button
         ref={btnRef}
+        className="tap-area"
+        onClick={show}
         onMouseEnter={show}
         onMouseLeave={hide}
         style={{
@@ -315,7 +323,7 @@ function FileDropZone({ id, label, icon, accept, file, onFile, onRemove, colorSt
         <span style={{ fontSize: 15, color: colorStyle ? 'var(--water)' : 'var(--forest)' }}>◈</span>
         <span style={S.fileName}>{file.name}</span>
         <span style={S.fileSize}>{formatSize(file.size)}</span>
-        <button style={S.removeBtn} onClick={onRemove} title={t('Odebrat soubor')}>×</button>
+        <button className="tap-area" style={S.removeBtn} onClick={onRemove} title={t('Odebrat soubor')}>×</button>
       </div>
     );
   }
@@ -332,7 +340,8 @@ function FileDropZone({ id, label, icon, accept, file, onFile, onRemove, colorSt
       <div style={S.dropIcon}>{icon}</div>
       <p style={S.dropText}>{t(label)}</p>
       <div style={S.dropExt}>{accept}</div>
-      <input ref={ref} type="file" accept={accept} style={{ display: 'none' }} onChange={handleChange} />
+      {/* iOS soubory s příponou, kterou nezná, zašedne → na dotykových zařízeních bez filtru */}
+      <input ref={ref} type="file" accept={window.matchMedia('(pointer: coarse)').matches ? undefined : accept} style={{ display: 'none' }} onChange={handleChange} />
     </div>
   );
 }
@@ -350,7 +359,7 @@ function Toggle({ on, onChange }) {
   );
 }
 
-export default function SettingsPanel({ settings, onSettings, files, onFiles, isMobile }) {
+export default function SettingsPanel({ settings, onSettings, files, onFiles, fill }) {
   const t = useT();
   const zabRef = useRef();
   const isomRef = useRef();
@@ -374,11 +383,10 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
   return (
     <div style={{
       ...S.panel,
-      width: isMobile ? '100%' : 'clamp(260px, 22vw, 380px)',
-      ...(isMobile && { fontSize: 13 }),
+      width: fill ? '100%' : 'clamp(300px, 22vw, 380px)',
     }}>
       {/* LiDAR */}
-      <div data-tour="data" style={{ ...S.section, padding: isMobile ? '16px' : '14px 16px' }}>
+      <div data-tour="data" style={{ ...S.section, padding: fill ? '16px' : '14px 16px' }}>
         <div style={S.label}>{t('LiDAR data')}</div>
         <FileDropZone
           label="Přetáhni nebo klikni pro DMR"
@@ -404,7 +412,7 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
         <div style={S.label}>{t('Nastavení mapy')}</div>
         <div style={S.row}>
           <span style={S.settingLabel}>{t('Měřítko')}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={S.rowEnd}>
             <Tooltip text={TOOLTIPS.scale} />
             <select style={S.select} value={settings.scale} onChange={(e) => set('scale', e.target.value)}>
               <option value="10000">1 : 10 000 (ISOM 2017-2)</option>
@@ -415,7 +423,7 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
         </div>
         <div style={S.row}>
           <span style={S.settingLabel}>{t('Formát papíru')}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={S.rowEnd}>
             <Tooltip text={TOOLTIPS.paper} />
             <select style={S.select} value={settings.paper} onChange={(e) => set('paper', e.target.value)}>
               {PAPER_OPTIONS.map((o) => <option key={o} value={o}>{t(o)}</option>)}
@@ -424,7 +432,7 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
         </div>
         <div style={S.row}>
           <span style={S.settingLabel}>{t('Interval vrstevnic (m)')}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={S.rowEnd}>
             <Tooltip text={TOOLTIPS.contourInterval} />
             <input style={S.numInput} type="number" step="0.5" min="0.5" max="50"
               value={settings.contourInterval} onChange={(e) => set('contourInterval', e.target.value)} />
@@ -432,7 +440,7 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
         </div>
         <div style={S.row}>
           <span style={S.settingLabel}>{t('Vyhlazení vrstevnic')}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={S.rowEnd}>
             <Tooltip text={TOOLTIPS.sigma} />
             <input style={S.numInput} type="number" step="0.5" min="0" max="20"
               value={settings.sigma} onChange={(e) => set('sigma', e.target.value)} />
@@ -440,7 +448,7 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
         </div>
         <div style={S.row}>
           <span style={S.settingLabel}>{t('Minimální sklon skal (°)')}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={S.rowEnd}>
             <Tooltip text={TOOLTIPS.slopeThreshold} />
             <input style={S.numInput} type="number" step="1" min="20" max="80"
               value={settings.slopeThreshold} onChange={(e) => set('slopeThreshold', e.target.value)} />
@@ -460,7 +468,7 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
           ].map(([lbl, key]) => (
             <div style={S.row} key={key}>
               <span style={S.settingLabel}>{t(lbl)}</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <div style={S.rowEnd}>
                 <Tooltip text={TOOLTIPS[key]} />
                 <input style={S.numInput} type="number" step="0.5" min="0" max="30"
                   value={settings[key]} onChange={(e) => set(key, e.target.value)} />
@@ -479,7 +487,7 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
         ].map(([lbl, key, step, min, max, tip]) => (
           <div style={S.row} key={key}>
             <span style={S.settingLabel}>{t(lbl)}</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <div style={S.rowEnd}>
               <Tooltip text={t(tip)} />
               <input style={S.numInput} type="number" step={step} min={min} max={max}
                 value={settings[key]} onChange={(e) => set(key, e.target.value)} />
@@ -495,7 +503,7 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
         ].map(([lbl, key, step, min, max, tip]) => (
           <div style={S.row} key={key}>
             <span style={S.settingLabel}>{t(lbl)}</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <div style={S.rowEnd}>
               <Tooltip text={t(tip)} />
               <input style={S.numInput} type="number" step={step} min={min} max={max}
                 value={settings[key]} onChange={(e) => set(key, e.target.value)} />
@@ -508,7 +516,7 @@ export default function SettingsPanel({ settings, onSettings, files, onFiles, is
       <div style={S.section}>
         <div style={S.label}>{t('Vrstvy')}</div>
         {LAYERS.map((l) => (
-          <div style={S.layerRow} key={l.key} onClick={() => toggleLayer(l.key)}>
+          <div className="tap-row" style={S.layerRow} key={l.key} onClick={() => toggleLayer(l.key)}>
             <div style={{ ...S.layerDot, background: l.color, boxShadow: '0 0 0 1px var(--panel-border)' }} />
             <span style={S.layerName}>{t(l.label)}</span>
             <Toggle on={settings.layers[l.key]} onChange={() => toggleLayer(l.key)} />

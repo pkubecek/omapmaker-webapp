@@ -1,6 +1,6 @@
 # OMapMaker Backend
 
-FastAPI backend pro generování orientačních map z LiDAR dat ČÚZK.
+FastAPI backend pro generování map pro orientační běh z LiDAR dat ČÚZK.
 
 ## Struktura projektu
 
@@ -10,7 +10,8 @@ omapmaker-backend/
 │   ├── main.py              ← FastAPI app + CORS
 │   ├── core/
 │   │   ├── downloader.py    ← Stahování ČÚZK ATOM dlaždic
-│   │   ├── processor.py     ← DTM/DSM interpolace, vegetace, skály
+│   │   ├── processor.py     ← DTM/DSM interpolace, vegetace
+│   │   ├── rocks.py         ← skály: věže v půdorysu, srázy jako čáry
 │   │   ├── renderer.py      ← Vrstevnice, matplotlib → PNG
 │   │   ├── symbols.py       ← Načítání symbols.xml, kreslení ISOM
 │   │   ├── vector_layers.py ← OSM/ZABAGED/ISOM → ISOM symboly
@@ -20,8 +21,11 @@ omapmaker-backend/
 │       ├── jobs.py          ← POST/GET /api/jobs
 │       └── download.py      ← POST /api/download/cuzk
 ├── requirements.txt
-├── symbols10.xml            ← ISOM symboly 1:10 000 (zkopíruj sem!)
-├── symbols15.xml            ← ISOM symboly 1:15 000 (zkopíruj sem!)
+├── tools/build_symbols.py   ← rozměry mapových znaků v mm, generuje symbols*.xml
+├── tests/                   ← testy (python -m unittest discover -s tests)
+├── symbols15.xml            ← mapový klíč 1:15 000 (ISOM 2017-2)
+├── symbols10.xml            ← mapový klíč 1:10 000 (ISOM 2017-2, 150 %)
+├── symbols4.xml             ← mapový klíč 1:4 000 (ISSprOM 2019-2 rev. 6)
 └── README.md
 ```
 
@@ -38,10 +42,15 @@ venv\Scripts\activate        # Windows
 pip install -r requirements.txt
 ```
 
-### 2. Symbols.xml
+### 2. Mapový klíč
 
-Zkopíruj soubory `symbols10.xml` a `symbols15.xml` z původní aplikace
-do kořenového adresáře backendu (vedle `requirements.txt`).
+Soubory `symbols*.xml` jsou součástí repozitáře a needitují se ručně. Rozměry
+znaků (v mm podle normy) se mění v `tools/build_symbols.py`, pak se spustí:
+
+```bash
+python tools/build_symbols.py
+python -m unittest discover -s tests   # znaky vykreslí a přeměří
+```
 
 ### 3. Spuštění
 
@@ -107,10 +116,26 @@ Vrátí stav jobu.
 ---
 
 ### GET /api/jobs/{job_id}/png
-Stáhne vygenerovanou PNG mapu (1000 DPI).
+Vygenerovaná PNG mapa (600 DPI, proměnná `PNG_DPI`), pro zobrazení na webu.
+
+### GET /api/jobs/{job_id}/png_zip
+PNG ke stažení jako ZIP: `OMap.png`, world file `OMap.pgw` a souřadnicový systém `OMap.png.aux.xml`. S `?custom=true` PNG s vlastním výběrem vrstev.
 
 ### GET /api/jobs/{job_id}/gpkg
 Stáhne GPKG export pro OpenOrienteering Mapper.
+
+### GET /api/jobs/{job_id}/tune-data
+Balíček pro ladění parametrů v prohlížeči (terén, sklony, výšky porostu a
+kandidáti na kupky a prohlubně); formát popisuje `app/core/tuning.py`.
+
+### POST /api/jobs/{job_id}/retune
+Přepočítá PNG a GPKG hotové mapy s jiným nastavením, bez nového stahování.
+Tělo jsou všechny laditelné parametry (`RetuneRequest` v `app/routes/jobs.py`); přepočítají
+se jen vrstvy, kterých se změna týká.
+Průběh je v poli `retune` u `GET /api/jobs/{job_id}`.
+
+Algoritmy vrstev existují dvakrát: tady a v `frontend/src/tuning/` (náhled).
+Změna jednoho se musí promítnout i do druhého.
 
 ---
 

@@ -23,6 +23,7 @@ PIT_SIDE_DEG = 25.0             # strmější stěny → jáma (112), jinak proh
 GULLY_MIN_DEPTH_M = 1.0         # ISOM 107
 GULLY_MIN_LENGTH_M = 30.0
 EDGE_M = 12.0                   # pás u okraje dat, kde zakřivení nejde spočítat
+MIN_FORM_HEIGHT_M = 0.1         # nejnižší výška, kterou jde v aplikaci nastavit
 
 
 def coarse_grid(dem, pixel_size):
@@ -55,20 +56,24 @@ _RING = np.linspace(0, 2 * np.pi, 24, endpoint=False)
 
 
 def _above_surroundings(z, i, j, radius_px):
-    """Výška bodu nad (šikmou) rovinou proloženou prstencem kolem něj, zvlnění
-    prstence proti té rovině (m) a její sklon na jeden krok mřížky."""
+    """Výška bodů (pole i, j, radius_px) nad šikmou rovinou proloženou prstencem
+    kolem každého z nich, zvlnění prstence proti té rovině (m) a její sklon na
+    jeden krok mřížky."""
     c, s = np.cos(_RING), np.sin(_RING)
-    v = np.mean([map_coordinates(z, [i + q * radius_px * c, j + q * radius_px * s],
+    r = radius_px[:, None]
+    v = np.mean([map_coordinates(z, [i[:, None] + q * r * c, j[:, None] + q * r * s],
                                  order=1, mode="nearest") for q in (0.9, 1.0, 1.1)], axis=0)
-    a, b, mid = 2 * np.mean(v * c), 2 * np.mean(v * s), v.mean()
-    wave = np.sqrt(np.mean((v - (a * c + b * s + mid)) ** 2))
+    a, b, mid = 2 * np.mean(v * c, axis=1), 2 * np.mean(v * s, axis=1), v.mean(axis=1)
+    wave = np.sqrt(np.mean((v - (a[:, None] * c + b[:, None] * s + mid[:, None])) ** 2, axis=1))
     return z[i, j] - mid, wave, np.hypot(a, b) / radius_px
 
 
-def small_forms(z, valid, step, min_height, min_diameter, max_diameter, sign):
+def small_form_candidates(z, valid, step, sign):
     """
-    Kupky (sign=+1) / prohlubně (sign=-1): [(i, j, výška m, průměr m), ...] v
-    souřadnicích mřížky. Měřítko, ve kterém je zakřivení nejsilnější, dává
+    Všechny možné kupky (sign=+1) / prohlubně (sign=-1) jako pole řádků
+    [i, j, výška m, průměr m, síla m] v souřadnicích mřížky. Na nastavení
+    aplikace nezávisí — to z nich jen vybírá (select_forms), takže výběr jde
+    měnit bez nového výpočtu. Měřítko, ve kterém je zakřivení nejsilnější, dává
     průměr; výška se měří proti rovině okolí, takže nezáleží na sklonu svahu.
 
     Změřená výška je menší než skutečná (vyhlazení, řídké body): metrová kupka
@@ -83,17 +88,33 @@ def small_forms(z, valid, step, min_height, min_diameter, max_diameter, sign):
         up = h > best
         best[up], size[up] = h[up], 2.355 * s      # průměr v polovině výšky
     rad = int(round(6.0 / step))
-    peak = (best >= 0.8 * min_height) & (best == maximum_filter(best, 2 * rad + 1)) & _safe(valid, step)
-    max_grad = np.tan(np.radians(FORM_MAX_SLOPE_DEG)) * step
-    out = []
-    for i, j in zip(*np.nonzero(peak)):
-        d = float(size[i, j])
-        if not (min_diameter <= d <= max_diameter * 1.05):
+    peak = (best >= 0.8 * MIN_FORM_HEIGHT_M) & (best == maximum_filter(best, 2 * rad + 1)) \
+        & _safe(valid, step)
+    i, j = np.nonzero(peak)
+    if not len(i):
+        return np.empty((0, 5))
+    d = size[i, j]
+    h, wave, grad = _above_surroundings(z, i, j, RING_FACTOR * d / step)
+    h = h * sign
+    ok = (h >= MIN_FORM_HEIGHT_M) & (wave <= RING_MAX_WAVE * h) \
+        & (grad <= np.tan(np.radians(FORM_MAX_SLOPE_DEG)) * step)
+    return np.column_stack([i, j, h, d, best[i, j]])[ok]
+
+
+def select_forms(cands, knoll, depression):
+    """
+    Z kandidátů (řádky x, y, výška, průměr, síla, sign) vybere tvary podle
+    nastavení (min. výška, min. průměr, max. průměr). Stejná pravidla má
+    frontend/src/tuning/forms.js. Vrací dict: knolls, depressions, pits (Point).
+    """
+    from shapely.geometry import Point
+    out = {"knolls": [], "depressions": [], "pits": []}
+    for x, y, h, d, strength, sign in cands:
+        h_min, d_min, d_max = knoll if sign > 0 else depression
+        if not (d_min <= d <= d_max * 1.05 and h >= h_min and strength >= 0.8 * h_min):
             continue
-        h, wave, grad = _above_surroundings(z, i, j, RING_FACTOR * d / step)
-        h *= sign
-        if h >= min_height and wave <= RING_MAX_WAVE * h and grad <= max_grad:
-            out.append((int(i), int(j), float(h), d))
+        key = "knolls" if sign > 0 else "pits" if has_steep_sides(h, d) else "depressions"
+        out[key].append(Point(x, y))
     return out
 
 
@@ -164,23 +185,20 @@ def _skeleton_paths(skel):
             H.remove_nodes_from(path)
 
 
-def detect(dem, x0, y0, pixel_size, knoll=(0.5, 1.5, 10.0), depression=(0.5, 2.0, 10.0),
-           avoid=None):
+def detect(dem, x0, y0, pixel_size, avoid=None):
     """
-    Všechny malé tvary jedné dlaždice.
+    Malé tvary jedné dlaždice nezávisle na nastavení aplikace.
 
     dem          osy (x, y), NaN = bez dat; x0, y0 = souřadnice prvního vzorku
-    knoll, depression   (min. výška, min. průměr, max. průměr) v metrech
     avoid        plocha kolem cest, vody a budov — násep nebo výkop není kupka
-    Vrací dict: knolls, depressions, pits (Point) a gullies (LineString).
+    Vrací (kandidáti, rýhy): pole N×6 pro select_forms a seznam LineString.
     """
     from shapely.geometry import LineString, Point
     from shapely.ops import unary_union
     from shapely.prepared import prep
 
-    empty = {"knolls": [], "depressions": [], "pits": [], "gullies": []}
     if not np.isfinite(dem).any():
-        return empty
+        return np.empty((0, 6)), []
     z, valid, step = coarse_grid(dem, pixel_size)
     off = (step - pixel_size) / 2                  # střed buňky hrubší mřížky
     near = prep(avoid) if avoid is not None and not avoid.is_empty else None
@@ -188,16 +206,15 @@ def detect(dem, x0, y0, pixel_size, knoll=(0.5, 1.5, 10.0), depression=(0.5, 2.0
     def xy(i, j):
         return x0 + off + i * step, y0 + off + j * step
 
-    out = empty
-    for sign, (h_min, d_min, d_max) in ((1, knoll), (-1, depression)):
-        for i, j, h, d in small_forms(z, valid, step, h_min, d_min, d_max, sign):
-            p = Point(xy(i, j))
-            if near is not None and near.intersects(p):
-                continue
-            if sign > 0:
-                out["knolls"].append(p)
-            else:
-                out["pits" if has_steep_sides(h, d) else "depressions"].append(p)
+    cands = []
+    for sign in (1, -1):
+        c = small_form_candidates(z, valid, step, sign)
+        x, y = xy(c[:, 0], c[:, 1])
+        cands.append(np.column_stack([x, y, c[:, 2:], np.full(len(c), sign)]))
+    cands = np.concatenate(cands)
+    if near is not None:
+        cands = cands[[not near.intersects(Point(p)) for p in cands[:, :2]]]
+    gullies = []
 
     # sklon z původního terénu: v z chybí odečtený trend
     k = int(round(step / pixel_size))
@@ -213,10 +230,10 @@ def detect(dem, x0, y0, pixel_size, knoll=(0.5, 1.5, 10.0), depression=(0.5, 2.0
         line = LineString(smooth).simplify(0.5)
         if avoid is not None and line.intersection(avoid).length > 0.4 * line.length:
             continue
-        out["gullies"].append(line)
-    if out["gullies"]:
+        gullies.append(line)
+    if gullies:
         # nejhlubší místo rýhy není samostatná prohlubeň
-        in_gully = prep(unary_union(out["gullies"]).buffer(8.0))
-        for k in ("depressions", "pits"):
-            out[k] = [p for p in out[k] if not in_gully.intersects(p)]
-    return out
+        in_gully = prep(unary_union(gullies).buffer(8.0))
+        cands = cands[[s > 0 or not in_gully.intersects(Point(x, y))
+                       for x, y, _h, _d, _b, s in cands]]
+    return cands.reshape(-1, 6), gullies

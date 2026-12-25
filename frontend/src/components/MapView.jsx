@@ -5,7 +5,7 @@ import { startCuzkDownload, getCuzkStatus, cancelCuzkDownload, startPolandDownlo
   startItalyDownload, getItalyStatus, cancelItalyDownload,
   startAutoDownload, getAutoStatus, cancelAutoDownload } from '../api';
 import COVERAGE from './coverage';
-import { t as tr, useT, useLang } from '../i18n';
+import { t as tr, tServer, useT, useLang } from '../i18n';
 
 // Max. strana vybrané oblasti (km) — stejný limit hlídá backend (MAX_BBOX_SIDE_KM v routes/download.py)
 const MAX_BBOX_SIDE_KM = 7;
@@ -106,11 +106,14 @@ const S = {
     color: 'var(--text-primary)', transition: 'background 0.15s',
   },
   hint: {
-    position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)',
+    position: 'absolute', bottom: 26, left: '50%', transform: 'translateX(-50%)',
+    width: 'max-content', maxWidth: 'calc(100% - 140px)', textAlign: 'center', lineHeight: 1.4,
     background: 'rgba(15,42,54,0.82)', color: '#fff', fontFamily: 'var(--mono)',
     fontSize: 11, padding: '5px 14px', borderRadius: 20, pointerEvents: 'none',
-    whiteSpace: 'nowrap', zIndex: 1000,
+    zIndex: 1000,
   },
+  // vedle odkazů vlevo dole
+  hintNarrow: { left: 66, right: 12, transform: 'none', width: 'auto', maxWidth: 'none', borderRadius: 12, padding: '6px 10px' },
   // ČÚZK inline panel
   cuzkPanel: {
     display: 'flex', alignItems: 'center', gap: 8,
@@ -265,7 +268,7 @@ function CountryDropdown({ country, disabled, onChange }) {
   );
 }
 
-export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, onReport, isMobile }) {
+export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, onReport }) {
   const t = useT();
   const { lang } = useLang();
   const mapRef = useRef(null);
@@ -275,6 +278,19 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
   const [tool, setTool] = useState('pan');
   const [selectClicked, setSelectClicked] = useState(false);
   const [helpClicked, setHelpClicked] = useState(false);
+  const [narrow, setNarrow] = useState(false);     // úzký panel s mapou (telefon, tablet na výšku)
+
+  // Leaflet sám hlídá jen velikost okna, ne panelu (otočení, přepnutí záložky, lišta stahování)
+  useEffect(() => {
+    const el = mapRef.current;
+    const o = new ResizeObserver(() => {
+      if (!el.clientWidth) return;                 // schovaná záložka
+      setNarrow(el.clientWidth < 560);
+      if (leafletRef.current) leafletRef.current.invalidateSize();
+    });
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
 
   // ČÚZK state
   const [dsmType, setDsmType] = useState('DMPOK');
@@ -570,7 +586,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
       try {
         const s = await getCuzkStatus(dlId);
         setCuzkProgress(s.progress || 0);
-        setCuzkMsg(s.step || '');
+        setCuzkMsg(tServer(s.step) || '');
 
         if (s.status === 'done') {
           clearInterval(poll);
@@ -619,7 +635,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
       try {
         const s = await getPolandStatus(dlId);
         setCuzkProgress(s.progress || 0);
-        setCuzkMsg(s.step || '');
+        setCuzkMsg(tServer(s.step) || '');
 
         if (s.status === 'done') {
           clearInterval(poll);
@@ -672,7 +688,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
       try {
         const s = await getItalyStatus(dlId);
         setCuzkProgress(s.progress || 0);
-        setCuzkMsg(s.step || '');
+        setCuzkMsg(tServer(s.step) || '');
 
         if (s.status === 'done') {
           clearInterval(poll);
@@ -724,7 +740,7 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
       try {
         const s = await getAutoStatus(dlId);
         setCuzkProgress(s.progress || 0);
-        setCuzkMsg(s.step || '');
+        setCuzkMsg(tServer(s.step) || '');
 
         if (s.status === 'done') {
           clearInterval(poll);
@@ -798,15 +814,16 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
       {bbox && (
         <div style={{
           ...S.toolbar,
-          padding: isMobile ? '6px 8px' : '8px 12px',
-          gap: isMobile ? 4 : 6,
+          padding: narrow ? '4px 12px' : '8px 12px',
+          gap: narrow ? 8 : 6,
+          ...(narrow ? { flexWrap: 'nowrap' } : {}),
         }}>
-          <button style={{
+          <button className="tap" style={{
             ...S.toolBtn,
-            padding: isMobile ? '6px 8px' : '4px 10px',
+            padding: narrow ? '6px 8px' : '4px 10px',
           }} onClick={clearBbox}>×</button>
-          {bboxLabel && !isMobile && (
-            <span style={S.bboxInfo}>
+          {bboxLabel && (
+            <span style={{ ...S.bboxInfo, ...(narrow ? { flex: 1, minWidth: 0, fontSize: 9 } : {}) }}>
               {bboxLabel}
               {kmLat && <span style={{ marginLeft: 6, color: 'var(--text-muted)' }}>~{kmLat}×{kmLon} km</span>}
             </span>
@@ -818,15 +835,9 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
       {(bbox || cuzkState === 'downloading') && (
         <div style={{
           ...S.cuzkPanel,
-          flexDirection: isMobile ? 'column' : 'row',
-          alignItems: isMobile ? 'stretch' : 'center',
-          gap: isMobile ? 6 : 8,
-          padding: isMobile ? '8px 12px' : '6px 12px',
+          gap: narrow ? 6 : 8,
+          padding: narrow ? '8px 12px' : '6px 12px',
         }}>
-          {isMobile && bboxLabel && (
-            <span style={{ ...S.cuzkLabel, fontSize: 9 }}>{bboxLabel}</span>
-          )}
-
           {/* Dropdown výběr zdroje dat */}
           <CountryDropdown
             country={country}
@@ -834,11 +845,11 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
             onChange={(c) => { setCountry(c); setCuzkState('idle'); }}
           />
 
-          <div style={{ width: '0.5px', height: 16, background: 'var(--panel-border)', flexShrink: 0 }} />
+          {!narrow && <div style={{ width: '0.5px', height: 16, background: 'var(--panel-border)', flexShrink: 0 }} />}
 
           {/* CZ-specifické: výběr DSM typu */}
           {(country === 'cz' || country === 'auto') && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
               <span style={S.cuzkLabel}>{country === 'auto' ? t('DSM (ČR):') : 'DSM:'}</span>
               <select
                 style={S.cuzkSelect}
@@ -864,22 +875,23 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
 
           {/* Rastrové zdroje: info */}
           {['de', 'ch', 'fr', 'nl', 'at'].includes(country) && (
-            <span style={{ ...S.cuzkLabel, fontStyle: 'italic' }}>DMR + DMP · 1m · max 25 km²</span>
+            <span style={{ ...S.cuzkLabel, fontStyle: 'italic' }}>{t('DMR + DMP')} · 1m · max 25 km²</span>
           )}
 
           {/* Příliš velká oblast — stahování je zablokované */}
           {bboxTooBig && cuzkState !== 'downloading' && (
-            <span style={{ ...S.cuzkMsg, color: 'var(--rock)', whiteSpace: isMobile ? 'normal' : 'nowrap' }}>
+            <span style={{ ...S.cuzkMsg, color: 'var(--rock)', whiteSpace: narrow ? 'normal' : 'nowrap' }}>
               {t('Oblast je příliš velká ({w} × {h} km), max. {max} × {max} km', { w: kmLon, h: kmLat, max: MAX_BBOX_SIDE_KM })}
             </span>
           )}
 
           {/* Tlačítko stáhnout */}
           {cuzkState === 'idle' && (
-            <button style={{
+            <button className="tap" style={{
               ...S.cuzkBtn,
-              width: isMobile ? '100%' : 'auto',
-              padding: isMobile ? '8px 12px' : '5px 12px',
+              justifyContent: 'center',
+              width: narrow ? '100%' : 'auto',
+              padding: narrow ? '8px 12px' : '5px 12px',
               ...(bboxTooBig ? { opacity: 0.4, cursor: 'not-allowed' } : {}),
             }} disabled={bboxTooBig} onClick={
               startDownload
@@ -889,11 +901,11 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
           )}
 
           {cuzkState === 'downloading' && (
-            <div style={S.cuzkProgress}>
+            <div style={{ ...S.cuzkProgress, ...(narrow ? { flexBasis: '100%' } : {}) }}>
               <div style={S.cuzkBarWrap}>
                 <div style={{ ...S.cuzkBarFill, width: `${cuzkProgress}%` }} />
               </div>
-              <span style={{ ...S.cuzkMsg, whiteSpace: isMobile ? 'normal' : 'nowrap' }}>{cuzkMsg}</span>
+              <span style={{ ...S.cuzkMsg, whiteSpace: narrow ? 'normal' : 'nowrap' }}>{cuzkMsg}</span>
               <button style={{ ...S.cuzkBtn, background: 'var(--text-secondary)' }}
                 onClick={handleCancelDownload}>
                 ✕ {t('Zrušit')}
@@ -945,41 +957,44 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
         {/* Nástroje Posun/Výběr — plovoucí nad mapou, vlevo nahoře */}
         <div style={S.toolCtrl}>
           <button
+            className="tap"
             style={{ ...S.toolCtrlBtn, ...(tool === 'pan' ? S.toolCtrlBtnActive : {}) }}
             onClick={() => setTool('pan')}
-          >{isMobile ? '✋' : `✋ ${t('Posun')}`}</button>
+          >{narrow ? '✋' : `✋ ${t('Posun')}`}</button>
           <button
             data-tour="select"
-            className={!selectClicked ? 'select-pulse' : ''}
+            className={`tap${selectClicked ? '' : ' select-pulse'}`}
             style={{ ...S.toolCtrlBtn, ...(tool === 'select' ? S.toolCtrlBtnActive : {}) }}
             onClick={() => { setTool('select'); setSelectClicked(true); }}
-          >{isMobile ? '⬜' : `⬜ ${t('Výběr oblasti')}`}</button>
+          >{narrow ? '⬜' : `⬜ ${t('Výběr oblasti')}`}</button>
         </div>
 
         {/* Podklad, zoom a nápověda — jeden svislý sloupec vpravo nahoře, bez ruční pixelové matematiky */}
         <div style={S.rightStack}>
           <div style={S.baseLayerCtrl}>
             <button
+              className="tap"
               style={{ ...S.baseLayerBtn, ...(baseLayer === 'mapriot' ? S.baseLayerBtnActive : {}) }}
               onClick={() => setBaseLayer('mapriot')}
-            >{isMobile ? '🗺️' : `🗺️ ${t('Mapa')}`}</button>
+            >{narrow ? '🗺️' : `🗺️ ${t('Mapa')}`}</button>
             {/* Basic OSM basemap
             <button
               style={{ ...S.baseLayerBtn, ...(baseLayer === 'osm' ? S.baseLayerBtnActive : {}) }}
               onClick={() => setBaseLayer('osm')}
-            >{isMobile ? '🗺' : '🗺 Mapa'}</button>
+            >{narrow ? '🗺' : '🗺 Mapa'}</button>
             */}
             <button
+              className="tap"
               style={{ ...S.baseLayerBtn, ...(baseLayer === 'ortofoto' ? S.baseLayerBtnActive : {}) }}
               onClick={() => setBaseLayer('ortofoto')}
-            >{isMobile ? '🛰️' : `🛰️ ${t('Ortofoto')}`}</button>
+            >{narrow ? '🛰️' : `🛰️ ${t('Ortofoto')}`}</button>
             
           </div>
 
           <div style={S.zoomCtrl}>
-            <button style={S.zoomBtn} onClick={() => leafletRef.current && leafletRef.current.zoomIn()}>+</button>
+            <button className="tap" style={S.zoomBtn} onClick={() => leafletRef.current && leafletRef.current.zoomIn()}>+</button>
             <div style={S.zoomDivider} />
-            <button style={S.zoomBtn} onClick={() => leafletRef.current && leafletRef.current.zoomOut()}>−</button>
+            <button className="tap" style={S.zoomBtn} onClick={() => leafletRef.current && leafletRef.current.zoomOut()}>−</button>
           </div>
 
           <button
@@ -991,14 +1006,14 @@ export default function MapView({ bbox, onBboxChange, onCuzkComplete, onHelp, on
         </div>
 
         {tool === 'pan' && !bbox && (
-          <div style={S.hint}>{t('Vyberte oblast – nástroj Výběr oblasti')}</div>
+          <div style={{ ...S.hint, ...(narrow ? S.hintNarrow : {}) }}>{t('Vyberte oblast – nástroj Výběr oblasti')}</div>
         )}
         {tool === 'select' && !bbox && (
-          <div style={S.hint}>{t('Táhněte myší pro výběr oblasti — pak stáhněte data a ta se sama nahrají jako vstupní')}</div>
+          <div style={{ ...S.hint, ...(narrow ? S.hintNarrow : {}) }}>{t('Tažením vyberte oblast — pak stáhněte data a ta se sama nahrají jako vstupní')}</div>
         )}
 
         {/* Externí odkazy — plovoucí nad mapou, vlevo dole */}
-        <div style={S.linkStack}>
+        <div style={narrow ? { ...S.linkStack, bottom: 26 } : S.linkStack}>
           <a
             href="https://github.com/pkubecek/omapmaker-webapp"
             target="_blank"

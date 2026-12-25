@@ -3,16 +3,17 @@ core/cleanup.py — úklid JOBS_DIR.
 
 Dvě věci:
   1) purge_job_inputs(job_dir) — hned po doběhnutí jobu (done/error/cancel/
-     timeout) smaže VŠECHNY vstupy: nahrané DTM/DSM, nahrané SHP (+ sidecary),
-     dočasné dlaždice a i stažená data z ČÚZK/GUGiK/BEV/SITR, ze kterých job
-     četl (pokud je zrovna nepoužívá jiný běžící job). Re-render jede jen
-     z cache pickle, vstupy už nejsou potřeba a jsou to největší soubory.
+     timeout) smaže nahrané vstupy: DTM/DSM, SHP (+ sidecary) a dočasné
+     dlaždice. Re-render jede jen z cache pickle. Stažená data (ČÚZK/GUGiK/…)
+     zůstávají: jsou už zmenšená (jednotky až desítky MB) a uživatel z nich
+     může generovat znovu s jinými parametry bez dalšího stahování.
   2) purge_job_outputs(job_dir) — u jobu, který skončil chybou/zrušením/
      timeoutem, smaže hned i výstupy (zůstane jen job.json se stavem).
   3) cleanup_loop() — každou minutu maže výstupy hotových jobů, na které
      se nikdo nedívá (frontend posílá heartbeat, dokud má výsledek otevřený;
      při odchodu ze stránky / novém jobu volá /release a smaže se hned),
-     a stažená data, ze kterých nikdo negeneroval.
+     a stažená data, která nikdo nepoužil DOWNLOAD_IDLE_MINUTES (otevřený
+     výsledek je heartbeatem drží taky — touch_downloads).
 
 Pozor: soubory v kontejneru se na Railway počítají do paměti (page cache),
 proto se musí mazat co nejdřív, ne až po dni.
@@ -160,30 +161,24 @@ def _download_dir_of(path: str) -> str | None:
     return None
 
 
-def _download_dirs_used_by_other_jobs(exclude_job_dir: str) -> set[str]:
-    """Download adresáře, ze kterých čte jiný aktivní (queued/running) job."""
-    used: set[str] = set()
-    if not os.path.isdir(JOBS_DIR):
-        return used
-    exclude = os.path.realpath(exclude_job_dir)
-    for name in os.listdir(JOBS_DIR):
-        path = os.path.join(JOBS_DIR, name)
-        if (name in DOWNLOAD_SUBDIRS or not os.path.isdir(path)
-                or os.path.realpath(path) == exclude):
-            continue
-        status = (_read_json(os.path.join(path, "job.json")) or {}).get("status")
-        if status not in ACTIVE_STATUSES:
-            continue
-        fp = _read_json(os.path.join(path, "file_paths.json")) or {}
-        for key in ("dtm", "dsm"):
-            d = _download_dir_of(fp[key]) if fp.get(key) else None
-            if d:
-                used.add(d)
-    return used
+def touch_downloads(paths) -> None:
+    """Stažená data se právě používají → odložit jejich úklid."""
+    for path in paths:
+        d = _download_dir_of(path) if path else None
+        if d:
+            try:
+                os.utime(os.path.join(d, "status.json"))
+            except OSError:
+                pass
+
+
+def touch_job_downloads(job_dir: str) -> None:
+    fp = _read_json(os.path.join(job_dir, "file_paths.json")) or {}
+    touch_downloads([fp.get("dtm"), fp.get("dsm")])
 
 
 def purge_job_inputs(job_dir: str):
-    """Po doběhnutí jobu smaže všechny jeho vstupy (viz docstring modulu).
+    """Po doběhnutí jobu smaže jeho nahrané vstupy (viz docstring modulu).
     V adresáři jobu zůstanou jen výstupy (PNG, GPKG, vectors, colors, cache
     pro re-render) a malé JSONy — ty uklidí TTL."""
     # Dočasné body po dlaždicích z pipeline (při pádu/zrušení jobu tam zůstanou)
@@ -192,17 +187,13 @@ def purge_job_inputs(job_dir: str):
     fp = _read_json(os.path.join(job_dir, "file_paths.json")) or {}
     job_prefix = os.path.realpath(job_dir) + os.sep
 
-    # --- DTM/DSM: upload v adresáři jobu, nebo serverová cesta z downloadu ---
-    download_dirs: set[str] = set()
+    # --- DTM/DSM nahrané uživatelem (stažená data mimo job_dir zůstávají) ---
     for key in ("dtm", "dsm"):
         path = fp.get(key)
         if not path:
             continue
         real = os.path.realpath(path)
         if not real.startswith(job_prefix):
-            d = _download_dir_of(real)
-            if d:
-                download_dirs.add(d)
             continue
         try:
             os.remove(real)
@@ -210,13 +201,6 @@ def purge_job_inputs(job_dir: str):
             pass  # dsm == dtm (fallback bez DSM) → už smazáno
         except OSError as e:
             print(f"[cleanup] Nelze smazat {real}: {e}")
-
-    # --- Stažená data (ČÚZK/GUGiK/...) — smazat, pokud je nepoužívá jiný job
-    if download_dirs:
-        in_use = _download_dirs_used_by_other_jobs(job_dir)
-        for d in download_dirs - in_use:
-            shutil.rmtree(d, ignore_errors=True)
-            print(f"[cleanup] Smazána stažená data {d}")
 
     # --- Nahrané SHP (ZABAGED/ISOM) včetně sidecarů (.dbf/.shx/.prj/.cpg) ---
     for key in ("zabaged", "isom"):

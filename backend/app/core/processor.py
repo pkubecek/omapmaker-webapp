@@ -12,14 +12,14 @@ import rasterio.transform
 from rasterio.enums import Resampling
 from scipy.interpolate import griddata
 from scipy.ndimage import (
-    binary_erosion, gaussian_filter, binary_opening, distance_transform_edt,
+    gaussian_filter, binary_opening, distance_transform_edt,
 )
 from shapely.geometry import MultiPoint, Polygon, MultiPolygon, shape
 from shapely.ops import unary_union
 import geopandas as gpd
 from pyproj import CRS, Transformer
 
-from .laz_thin import cell_mean, class_mask
+from .laz_thin import BUILDING, BUILDING_SHARE, cell_mean, class_mask
 
 
 # ---------------------------------------------------------------------------
@@ -53,7 +53,8 @@ def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
     kind: "dtm" → jen terén (třídy 2, 8); "dsm" → vše kromě šumu (třída 7)
     tile_boxes: [(x0, x1, y0, y1), ...] v cílovém CRS (bbox dlaždice vč. překryvu)
     margin: rozšíření bboxu dlaždice (m) — u DSM, ať interpolace nemá díry u okraje
-    Vrací seznam cest (jedna na dlaždici) k souborům s float64 trojicemi x,y,z.
+    Vrací seznam cest (jedna na dlaždici) k souborům s float64 čtveřicemi
+    x, y, z, podíl bodů budov.
 
     Body se rovnou průměrují po buňkách `cell` (laz_thin) — hustota nezávisí
     na velikosti oblasti a hustá mračna nezaplní disk.
@@ -96,6 +97,7 @@ def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
                 cx = np.array(chunk.x[keep])
                 cy = np.array(chunk.y[keep])
                 cz = np.array(chunk.z[keep])
+                building = (clas[keep] == BUILDING).astype(float)
                 if transformer:
                     cx, cy = transformer.transform(cx, cy)
 
@@ -114,7 +116,7 @@ def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
                     m = (cx >= bx0) & (cx <= bx1) & (cy >= by0) & (cy <= by1)
                     k = int(np.count_nonzero(m))
                     if k:
-                        pts = np.column_stack(cell_mean(cx[m], cy[m], cz[m], cell))
+                        pts = np.column_stack(cell_mean(cx[m], cy[m], cz[m], cell, building[m]))
                         files[i].write(pts.astype(np.float64).tobytes())
                         counts[i] += len(pts)
     finally:
@@ -125,11 +127,30 @@ def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
     return paths
 
 
+# Podíl bodů mimo terén, od kterého se mračno dá použít jako povrch (DSM)
+MIN_SURFACE_SHARE = 0.01
+
+
+def has_surface_points(laz_path: str) -> bool:
+    """Obsahuje mračno i něco jiného než terén a šum (vegetaci, budovy…)?
+    Rozhoduje, jestli jeden nahraný soubor může posloužit jako DMR i DMP."""
+    from .laz_thin import class_mask
+    with laspy.open(laz_path) as fh:
+        need = max(1, int(fh.header.point_count * MIN_SURFACE_SHARE))
+        found = 0
+        for chunk in fh.chunk_iterator(1_000_000):
+            clas = np.array(chunk.classification)
+            found += int(np.count_nonzero(class_mask("dsm", clas) & ~class_mask("dtm", clas)))
+            if found >= need:
+                return True
+    return False
+
+
 def read_tile_points(path: str) -> np.ndarray:
-    """Načte body dlaždice (N×3 float64). Prázdný/neexistující soubor → (0,3)."""
+    """Načte body dlaždice (N×4 float64: x, y, z, podíl budov). Bez souboru (0, 4)."""
     if not path or not os.path.exists(path) or os.path.getsize(path) == 0:
-        return np.empty((0, 3))
-    return np.fromfile(path, dtype=np.float64).reshape(-1, 3)
+        return np.empty((0, 4))
+    return np.fromfile(path, dtype=np.float64).reshape(-1, 4)
 
 
 def _grid_axes(min_x, max_x, min_y, max_y, pixel_size):
@@ -246,14 +267,18 @@ def vegetation_height_grid(dmr_linear: np.ndarray, extent: tuple, pixel_size: fl
     - medián v okně ~0,7 mm na mapě: mezery mezi korunami zmizí, ale hrana lesa
       zůstane ostrá — interpolace přes hranu dřív kolem každého lesa kreslila
       falešné prstence 410/408/406
+    - budovy (4. sloupec dsm_points) i s okolím 2 m převezmou výšku nejbližšího
+      okolí: rozmazaný okraj střechy jinak vypadá jako hustník
     """
-    from scipy.ndimage import distance_transform_edt, median_filter
+    from scipy.ndimage import (binary_closing, binary_dilation, binary_opening,
+                               distance_transform_edt, median_filter)
     k = max(1, int(round(cell / pixel_size)))
     cell = k * pixel_size
     # vzorek i gridu leží v min + i*pixel → hrana první buňky je o půl pixelu dřív
     x0, y0 = extent[0] - pixel_size / 2, extent[2] - pixel_size / 2
     ground = _block_mean(dmr_linear, k)
     nx, ny = ground.shape
+    building = None
 
     if dsm_points is not None:
         if len(dsm_points) == 0:
@@ -265,6 +290,9 @@ def vegetation_height_grid(dmr_linear: np.ndarray, extent: tuple, pixel_size: fl
         cnt = np.bincount(key, minlength=nx * ny)
         with np.errstate(invalid="ignore", divide="ignore"):
             surface = np.bincount(key, weights=dsm_points[ok, 2], minlength=nx * ny) / cnt
+            if dsm_points.shape[1] > 3 and dsm_points[:, 3].any():
+                share = np.bincount(key, weights=dsm_points[ok, 3], minlength=nx * ny) / cnt
+                building = (share >= BUILDING_SHARE).reshape(nx, ny)
         surface = surface.reshape(nx, ny)
     else:
         surface = _block_mean(dmp_grid, k)
@@ -273,11 +301,21 @@ def vegetation_height_grid(dmr_linear: np.ndarray, extent: tuple, pixel_size: fl
     holes = ~np.isfinite(height)
     if holes.all():
         raise ValueError("DSM se nepřekrývá s dlaždicí.")
+    if building is not None:
+        building = binary_closing(building)
+        if cell < 1.5:                                   # osamělé chybné buňky
+            building = binary_opening(building)
+        around = holes | binary_dilation(building, np.ones((3, 3)), iterations=int(np.ceil(2 / cell)))
+        if not around.all():
+            holes = around
     if holes.any():
         idx = distance_transform_edt(holes, return_distances=False, return_indices=True)
         height = height[tuple(idx)]
     win = int(round(0.7e-3 * scale / cell)) | 1
     height = median_filter(height, size=max(3, win), mode="nearest")
+    # na celé cm dolů: stejná hodnota se ukládá pro pozdější přepočet (tuning.py)
+    # a „výška < hranice třídy“ přitom platí dál
+    height = np.floor(height * 100 + 1e-6) / 100
     height[~np.isfinite(ground)] = np.nan
 
     transform = rasterio.transform.from_origin(x0, y0 + ny * cell, cell, cell)
@@ -532,76 +570,6 @@ def classify_vegetation(vegetation_height: np.ndarray, bins: list,
     except Exception as e:
         _cb(f"Chyba vektorizace vegetace: {e}")
         return gpd.GeoDataFrame(columns=["class_name", "class_id", "geometry"])
-
-
-# ---------------------------------------------------------------------------
-# Rock / cliff detection
-# ---------------------------------------------------------------------------
-
-def vectorize_rocks(grid_x: np.ndarray, grid_y: np.ndarray,
-                    dmr_grid: np.ndarray, transform,
-                    slope_threshold_deg: float = 54,
-                    progress_cb=None) -> gpd.GeoDataFrame:
-    """Detekuje skalní srázy podle sklonu terénu."""
-    def _cb(msg):
-        print(f"[processor] {msg}")
-        if progress_cb:
-            progress_cb(msg)
-
-    _cb("Vektorizuji skály...")
-    pixel_size_x = abs(transform.a)
-    pixel_size_y = abs(transform.e)
-
-    dy, dx = np.gradient(dmr_grid, pixel_size_y, pixel_size_x)
-    slope = np.rad2deg(np.arctan(np.hypot(dx, dy)))
-
-    valid_data_mask = (dmr_grid > 0) & (~np.isnan(dmr_grid))
-    safe_mask = binary_erosion(valid_data_mask, iterations=7)
-    rock_mask_raw = (slope > slope_threshold_deg) & safe_mask
-
-    rock_area = rock_mask_raw.astype(np.int32).T
-    rock_area = np.flipud(rock_area)
-
-    pixel_area = pixel_size_x * pixel_size_y
-    min_area = 10 * pixel_area
-
-    if not np.any(rock_area):
-        return gpd.GeoDataFrame(columns=["class_name", "geometry"])
-
-    try:
-        results = rasterio.features.shapes(rock_area, mask=(rock_area != 0), transform=transform)
-        features = [{"geometry": shape(geom), "class_name": "Skala"} for geom, _ in results]
-        if not features:
-            return gpd.GeoDataFrame(columns=["class_name", "geometry"])
-        gdf = gpd.GeoDataFrame(features)
-        gdf = gdf[gdf.geometry.area >= min_area]
-        gdf.geometry = gdf.geometry.buffer(0.4)
-        dissolved = gdf.dissolve(by="class_name").reset_index()
-
-        # Zaoblení hran — stejný princip jako u vegetace, ale s menším poloměrem:
-        # skalní útvary bývají menší a detailnější, velký SMOOTH_DIST by je smazal.
-        ROCK_SMOOTH_DIST = 1.0  # metry
-        dissolved.geometry = (
-            dissolved.geometry
-            .buffer(ROCK_SMOOTH_DIST, join_style="round")
-            .buffer(-ROCK_SMOOTH_DIST, join_style="round")
-        )
-        dissolved.geometry = dissolved.geometry.simplify(0.3, preserve_topology=True)
-        dissolved = dissolved[~dissolved.geometry.is_empty]
-
-        # Chaikinovo ořezávání rohů — hladká křivka bez ostrých lomů.
-        # POZOR: simplify() se NESMÍ volat po Chaikinu, znovu by vytvořil ostré rohy.
-        ROCK_CHAIKIN_ITERATIONS = 3
-        dissolved["geometry"] = dissolved.geometry.apply(
-            lambda g: _chaikin_smooth_geom(g, iterations=ROCK_CHAIKIN_ITERATIONS)
-        )
-        dissolved = dissolved[~dissolved.geometry.is_empty]
-
-        _cb("Skály vektorizovány")
-        return dissolved
-    except Exception as e:
-        _cb(f"Chyba vektorizace skal: {e}")
-        return gpd.GeoDataFrame(columns=["class_name", "geometry"])
 
 
 # ---------------------------------------------------------------------------

@@ -5,22 +5,22 @@ const STEPS = [
   {
     icon: '↓',
     title: 'Stáhněte data',
-    desc: 'V mapovém okně vyberte oblast nástrojem "Výběr oblasti" —> táhněte myší. Nad mapou se zobrazí panel pro stažení DMR a DMP dat. Vyberte zdroj dat pro vybranou zemi a klikněte na "Stáhnout". Stahování trvá několik desítek sekund pro ČR pro jiné země může být doba stahování delší. Když se data stáhnou, automaticky se vloží jako vstupní',
+    desc: 'V mapovém okně vyberte oblast nástrojem "Výběr oblasti" tažením. Nad mapou se zobrazí panel pro stažení DMR a DMP dat. Vyberte zdroj dat pro vybranou zemi a klikněte na "Stáhnout". Stahování trvá několik desítek sekund pro ČR pro jiné země může být doba stahování delší. Když se data stáhnou, automaticky se vloží jako vstupní',
   },
   {
     icon: '📁',
     title: 'Nebo nahrajte vlastní soubory',
-    desc: 'Máte-li vlastní LiDAR data, přetáhněte je do levého panelu.Oba modely, DMR (digitální model reliéfu) a DMP (digitální model povrchu), musí být ve formátu .las, .laz. Aplikace nerozezná data DMR a DMP v jednom souboru.',
+    desc: 'Máte-li vlastní LiDAR data, vložte je do panelu Nastavení. Oba modely, DMR (digitální model reliéfu) a DMP (digitální model povrchu), musí být ve formátu .las, .laz. Aplikace nerozezná data DMR a DMP v jednom souboru.',
   },
   {
     icon: '⚙',
     title: 'Nastavte parametry mapy',
-    desc: 'V levém panelu nastavte souřadnicový systém výstupu, měřítko (1:10 000 nebo 1:15 000), formát papíru (pokud chcete výstu primárně v PNG) a parametry zpracování. U každého parametru najdete nápovědu po najetí na ikonu "?"',
+    desc: 'V panelu Nastavení zvolte měřítko (1:10 000 nebo 1:15 000), formát papíru (pokud chcete výstup primárně v PNG) a parametry zpracování. U každého parametru najdete nápovědu pod ikonou "?"',
   },
   {
     icon: '▶',
     title: 'Generujte mapu',
-    desc: 'Klikněte na "Generovat mapu" v pravé liště. Zpracování trvá obvykle 2–10 minut podle velikosti oblasti. Průběh sledujte v pravém panelu.',
+    desc: 'Klikněte na "Generovat mapu" v panelu Výstup. Zpracování trvá obvykle 2–10 minut podle velikosti oblasti. Průběh uvidíte hned pod tlačítkem.',
   },
   {
     icon: '🌲',
@@ -30,7 +30,7 @@ const STEPS = [
   {
     icon: '🗺',
     title: 'Stáhněte výsledky',
-    desc: 'Po dokončení si stáhněte PNG mapu (600 DPI) nebo GPKG soubor, který je možné importovat do OpenOrienteering Mapperu pomocí CRT souboru, který stáhnete také v pravé liště',
+    desc: 'Po dokončení si stáhněte PNG mapu (600 DPI) nebo GPKG soubor, který je možné importovat do OpenOrienteering Mapperu pomocí CRT souboru, který stáhnete také v panelu Výstup. PNG se stáhne v ZIPu i s world file, takže je po rozbalení rovnou georeferencované.',
   },
     ];
         
@@ -46,7 +46,7 @@ const S = {
     borderRadius: 12,
     width: 580,
     maxWidth: '95vw',
-    maxHeight: '90vh',
+    maxHeight: '92%',
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',
@@ -70,7 +70,7 @@ const S = {
   },
   body: { overflowY: 'auto', padding: '20px 24px 24px' },
   stepsGrid: {
-    display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14,
+    display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 14,
   },
   step: {
     display: 'flex', gap: 12, padding: '14px',
@@ -90,7 +90,7 @@ const S = {
   stepTitle: { fontSize: 12, fontWeight: 500, marginBottom: 5, color: 'var(--text-primary)' },
   stepDesc: { fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.55 },
   footer: {
-    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+    display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px 0',
     padding: '12px 24px',
     borderTop: '0.5px solid var(--panel-border)',
     background: 'var(--surface)',

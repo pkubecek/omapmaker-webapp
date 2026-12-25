@@ -74,6 +74,11 @@ export function getPngUrl(jobId) {
   return `${BASE}/api/jobs/${jobId}/png`;
 }
 
+// PNG ke stažení: ZIP s world file a souřadnicovým systémem
+export function getPngZipUrl(jobId, custom = false) {
+  return `${BASE}/api/jobs/${jobId}/png_zip${custom ? '?custom=true' : ''}`;
+}
+
 // selectedCodes: null = vše, jinak Set/pole kódů z výběru vrstev
 export function getGpkgUrl(jobId, selectedCodes = null) {
   const url = `${BASE}/api/jobs/${jobId}/gpkg`;
@@ -88,6 +93,18 @@ export function getVectorsUrl(jobId) {
 
 export function getColorsUrl(jobId) {
   return `${BASE}/api/jobs/${jobId}/colors`;
+}
+
+// Podklady pro ladění parametrů u hotové mapy (viz tuning/useTuning.js)
+export async function getTuneData(jobId) {
+  const res = await fetch(`${BASE}/api/jobs/${jobId}/tune-data`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
+// Přepočet PNG a GPKG s novým nastavením; průběh je v `retune` u getJobStatus
+export async function retuneJob(jobId, params) {
+  await api.post(`/api/jobs/${jobId}/retune`, params);
 }
 
 export async function renderCustomPng(jobId, selectedCodes) {

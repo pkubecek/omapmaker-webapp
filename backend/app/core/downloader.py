@@ -22,97 +22,58 @@ import laspy
 from pyproj import CRS, Transformer
 
 from .cancellation import DownloadCancelled
-from .laz_thin import CellMeanLazWriter, cell_size
+from .laz_thin import CellMeanLazWriter, cell_size, thin_tile
+from . import tile_cache
 
 
 CUZK_ATOM_DMR5G = "https://atom.cuzk.gov.cz/DMR5G-SJTSK/DMR5G-SJTSK.xml"
 CUZK_ATOM_DMP1G = "https://atom.cuzk.gov.cz/DMP1G-SJTSK/DMP1G-SJTSK.xml"
 CUZK_ATOM_DMPOK = "https://atom.cuzk.gov.cz/DMPOK-SJTSK-LAZ/DMPOK-SJTSK-LAZ.xml"
 
-# Mezipaměť stažených souborů pro lokální testovací prostředí (docker-compose).
-# V produkci proměnná není nastavená → vše se stahuje vždy znovu jako dřív.
-# Ukládá ATOM feedy i ZIP dlaždice podle URL; dlaždice ČÚZK se mění jen
-# výjimečně, takže pro testování je to v pořádku. Smazání = vyprázdnění cache.
-CACHE_DIR = os.environ.get("OMAPMAKER_DOWNLOAD_CACHE_DIR") or None
+# Feed má 24 MB a mění se nejvýš párkrát za měsíc → stačí ho obnovit jednou denně
+FEED_MAX_AGE_S = 24 * 3600
 
 
-def _cache_path(url: str) -> str | None:
-    if not CACHE_DIR:
-        return None
-    rel = url.split("://", 1)[-1].replace("?", "_").replace(":", "_")
-    return os.path.join(CACHE_DIR, *[p for p in rel.split("/") if p not in ("", ".", "..")])
-
-
-def _cache_store(url: str, data: bytes) -> None:
-    path = _cache_path(url)
-    if not path:
-        return
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = f"{path}.part{os.getpid()}"
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, path)  # atomicky — nedokončený soubor se v cache nikdy neobjeví
-    except OSError as e:
-        print(f"[downloader] Cache: nelze uložit {url}: {e}")
-
-
-def _fetch(url: str, timeout: float) -> bytes:
-    """_urlopen_retry s mezipamětí (je-li zapnutá)."""
-    path = _cache_path(url)
-    if path and os.path.exists(path):
-        print(f"[downloader] Cache: {url.rsplit('/', 1)[-1]}")
-        with open(path, "rb") as f:
-            return f.read()
-    data = _urlopen_retry(url, timeout=timeout)
-    _cache_store(url, data)
-    return data
-
-
-def _parse_atom_feed_tiles(atom_url: str) -> list:
-    """Parsuje ATOM feed a vrátí seznam (tile_id, sub_url, min_lat, min_lon, max_lat, max_lon)."""
+def _parse_atom_feed(raw: bytes) -> list:
+    """ATOM feed → [[tile_id, sub_url, min_lat, min_lon, max_lat, max_lon, aktualizováno]]"""
+    ns = {
+        "atom": "http://www.w3.org/2005/Atom",
+        "georss": "http://www.georss.org/georss",
+    }
     tiles = []
+    for entry in ET.fromstring(raw).findall("atom:entry", ns):
+        tile_id = (entry.findtext("atom:id", "", ns) or "").strip()
+        updated = (entry.findtext("atom:updated", "", ns) or "").strip()
+        link_el = entry.find("atom:link[@rel='alternate']", ns)
+        if link_el is None:
+            link_el = entry.find("atom:link", ns)
+        sub_url = link_el.get("href", "") if link_el is not None else ""
+        poly = entry.findtext("georss:polygon", "", ns)
+        gbox = entry.findtext("georss:box", "", ns)
+        bbox = None
+        if poly:
+            coords = list(map(float, poly.split()))
+            lats, lons = coords[0::2], coords[1::2]
+            bbox = (min(lats), min(lons), max(lats), max(lons))
+        elif gbox:
+            bbox = tuple(map(float, gbox.split()))[:4]
+        if sub_url and bbox:
+            tiles.append([tile_id, sub_url, *bbox, updated])
+    return tiles
+
+
+def _atom_feed_tiles(atom_url: str) -> list:
+    """Seznam dlaždic feedu (viz _parse_atom_feed), z cache nebo ze sítě."""
+    def build():
+        tiles = _parse_atom_feed(_urlopen_retry(atom_url, timeout=300))
+        if not tiles:
+            raise ValueError("feed neobsahuje žádné dlaždice")
+        return tiles
     try:
-        cached = _cache_path(atom_url)
-        if cached and os.path.exists(cached):
-            print(f"[downloader] Cache: {atom_url.rsplit('/', 1)[-1]}")
-            with open(cached, "rb") as f:
-                raw = f.read()
-        else:
-            req = urllib.request.Request(atom_url, headers={"User-Agent": "OMapMaker/7"})
-            with urllib.request.urlopen(req, timeout=300, context=_SSL_CTX) as resp:
-                raw = resp.read()
-            ET.fromstring(raw)  # do cache jen platné XML
-            _cache_store(atom_url, raw)
-        ns = {
-            "atom": "http://www.w3.org/2005/Atom",
-            "georss": "http://www.georss.org/georss",
-        }
-        root_el = ET.fromstring(raw)
-        for entry in root_el.findall("atom:entry", ns):
-            id_el = entry.find("atom:id", ns)
-            tile_id = id_el.text.strip() if id_el is not None else ""
-            link_el = entry.find("atom:link[@rel='alternate']", ns)
-            if link_el is None:
-                link_el = entry.find("atom:link", ns)
-            sub_url = link_el.get("href", "") if link_el is not None else ""
-            poly_el = entry.find("georss:polygon", ns)
-            bbox = None
-            if poly_el is not None and poly_el.text:
-                coords = list(map(float, poly_el.text.strip().split()))
-                lats = coords[0::2]
-                lons = coords[1::2]
-                bbox = (min(lats), min(lons), max(lats), max(lons))
-            else:
-                box_el = entry.find("georss:box", ns)
-                if box_el is not None and box_el.text:
-                    p = list(map(float, box_el.text.strip().split()))
-                    bbox = (p[0], p[1], p[2], p[3])
-            if sub_url and bbox:
-                tiles.append((tile_id, sub_url, bbox[0], bbox[1], bbox[2], bbox[3]))
+        return tile_cache.cached_json(f"feed_{atom_url.rsplit('/', 1)[-1]}.json", FEED_MAX_AGE_S, build)
     except Exception as e:
         print(f"[downloader] Chyba při parsování ATOM feedu: {e}")
-    return tiles
+        return []
 
 
 # ČÚZK ATOM občas vrátí 502/503/504 (přetížená brána) — opakovat s rostoucí pauzou
@@ -153,8 +114,7 @@ def _urlopen_retry(url: str, timeout: float, dest: str | None = None) -> bytes |
 def _get_download_url_from_subfeed(sub_feed_url: str) -> str | None:
     """Načte sub-feed dlaždice a vrátí URL ZIP souboru."""
     try:
-        raw = _fetch(sub_feed_url, timeout=15)
-        root_el = ET.fromstring(raw)
+        root_el = ET.fromstring(_urlopen_retry(sub_feed_url, timeout=15))
         for link_el in root_el.iter("{http://www.w3.org/2005/Atom}link"):
             href = link_el.get("href", "")
             if href.lower().endswith(".zip"):
@@ -164,51 +124,52 @@ def _get_download_url_from_subfeed(sub_feed_url: str) -> str | None:
     return None
 
 
-def _download_tile(tile_id: str, sub_url: str, dest_dir: str, file_list: list,
-                   progress_cb=None, cancel_check=None) -> bool:
-    """Stáhne jednu dlaždici (ZIP → LAZ/LAS) do dest_dir. Vrací True při úspěchu."""
+# Zmenšuje se vždy jen jedna dlaždice — dvě naráz by zdvojnásobily špičku RAM
+_THIN_LOCK = threading.Lock()
+
+
+def _download_tile(tile_id: str, sub_url: str, updated: str, dest_dir: str, kind: str,
+                   cancel_check=None) -> str | None:
+    """Vrátí cestu ke zmenšenému LAZ jedné dlaždice — z cache, nebo ho stáhne
+    (ZIP → LAZ → zmenšit) a do cache uloží. None = dlaždice se nestáhla."""
     if cancel_check and cancel_check():
         raise DownloadCancelled()
+    stem = tile_id.rsplit("/", 1)[-1].rsplit(".xml", 1)[0]
+    name = stem.rsplit("_", 1)[-1]
+    # Datum aktualizace v názvu: novější data z ČÚZK se stáhnou sama
+    # (povrch s třídou budov má vlastní jméno — starší soubory v cache ji nemají)
+    cache_name = f"{stem}_{updated}{'_b' if kind == 'dsm' else ''}.laz"
+    cached = tile_cache.get(cache_name)
+    if cached:
+        print(f"[downloader] Cache: {name}")
+        return cached
     zip_url = _get_download_url_from_subfeed(sub_url)
     if not zip_url:
         print(f"[downloader] Nelze najít ZIP pro {tile_id}")
-        return False
-    name = tile_id.split("_")[-1] if "_" in tile_id else tile_id.replace("/", "_")
-    zip_path = os.path.join(dest_dir, f"{name}.zip")
-    cached_zip = _cache_path(zip_url)
+        return None
+    work = os.path.join(dest_dir, stem)
+    os.makedirs(work, exist_ok=True)
     try:
-        if cached_zip and os.path.exists(cached_zip):
-            print(f"[downloader] Cache: {os.path.basename(cached_zip)}")
-            zip_path = cached_zip  # rozbalí se přímo z cache, nekopíruje se
-        else:
-            _urlopen_retry(zip_url, timeout=120, dest=zip_path)
-        with zipfile.ZipFile(zip_path) as zf:
-            for n2 in zf.namelist():
-                if n2.lower().endswith((".laz", ".las")):
-                    zf.extract(n2, dest_dir)
-                    file_list.append(os.path.join(dest_dir, n2))
-        if zip_path == cached_zip:
-            pass  # už je v cache
-        elif cached_zip:
-            # ZIP je ověřeně v pořádku (rozbalil se) → přesunout do cache
-            # (shutil.move zvládne i přesun mezi disky/volumy; přes .part, ať je atomický)
-            try:
-                os.makedirs(os.path.dirname(cached_zip), exist_ok=True)
-                tmp = f"{cached_zip}.part{os.getpid()}"
-                shutil.move(zip_path, tmp)
-                os.replace(tmp, cached_zip)
-            except OSError as e:
-                print(f"[downloader] Cache: nelze uložit {name}: {e}")
-                os.remove(zip_path)
-        else:
+        zip_path = os.path.join(work, "tile.zip")
+        _urlopen_retry(zip_url, timeout=120, dest=zip_path)
+        thin = os.path.join(dest_dir, f"{stem}.laz")
+        with _THIN_LOCK:
+            with zipfile.ZipFile(zip_path) as zf:
+                raw = [zf.extract(n, work) for n in zf.namelist()
+                       if n.lower().endswith((".laz", ".las"))]
             os.remove(zip_path)
+            if not raw:
+                raise ValueError("v ZIPu není LAZ")
+            thin_tile(raw, thin, kind, cancel_check=cancel_check)
         print(f"[downloader] OK: {name}")
-        if progress_cb:
-            progress_cb(f"Staženo: {name}")
-        return True
+        return tile_cache.put(cache_name, thin)
+    except DownloadCancelled:
+        raise
     except Exception as e:
         print(f"[downloader] Chyba {name}: {e}")
-        return False
+        return None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 class LazMerger:
@@ -319,14 +280,14 @@ def download_cuzk(
             progress_cb(msg)
 
     _cb("Načítám ATOM feed DMR 5G...")
-    dmr_tiles = _parse_atom_feed_tiles(CUZK_ATOM_DMR5G)
+    dmr_tiles = _atom_feed_tiles(CUZK_ATOM_DMR5G)
     _cb(f"Načítám ATOM feed {dsm_type}...")
-    dmp_tiles = _parse_atom_feed_tiles(dmp_atom_url)
+    dmp_tiles = _atom_feed_tiles(dmp_atom_url)
 
     def _overlap(tiles):
         return [
-            (tid, su)
-            for (tid, su, tla, tlo, txa, txo) in tiles
+            (tid, su, upd)
+            for (tid, su, tla, tlo, txa, txo, upd) in tiles
             if txa >= mn_lat and tla <= mx_lat and txo >= mn_lon and tlo <= mx_lon
         ]
 
@@ -347,41 +308,38 @@ def download_cuzk(
                            kind=kind, cancel_check=cancel_check)
         ok = True
         got_any = False
-        slots = threading.Semaphore(_DOWNLOAD_WORKERS + 1)  # nestahovat napřed víc, než se stíhá slučovat
 
-        def _get(tid, su):
-            slots.acquire()
-            files = []
-            return _download_tile(tid, su, raw_dir, files, cancel_check=cancel_check), files
+        def _get(tid, su, upd):
+            return _download_tile(tid, su, upd, raw_dir, kind, cancel_check=cancel_check)
 
         _cb(f"Stahuji {len(tiles)} {label} dlaždic...")
         pool = ThreadPoolExecutor(max_workers=_DOWNLOAD_WORKERS)
         try:
-            futures = {pool.submit(_get, tid, su): tid for tid, su in tiles}
+            futures = {pool.submit(_get, *tile): tile[0] for tile in tiles}
             for i, fut in enumerate(as_completed(futures), 1):
                 if cancel_check and cancel_check():
                     raise DownloadCancelled()
                 tid = futures[fut]
-                downloaded, files = fut.result()
+                path = fut.result()
                 _cb(f"{label} {i}/{len(tiles)}: {tid}")
-                if not downloaded:
+                if not path:
                     failed.append(f"{label} " + tid.rsplit("_", 1)[-1].replace(".xml", ""))
-                for path in files:
-                    got_any = True
-                    if ok:
-                        try:
-                            merger.add(path)
-                        except DownloadCancelled:
-                            raise
-                        except Exception as e:
-                            print(f"[downloader] Chyba při merge: {e}")
-                            import traceback; traceback.print_exc()
-                            ok = False
-                    os.remove(path)
-                slots.release()
+                    continue
+                got_any = True
+                if ok:
+                    try:
+                        merger.add(path)
+                    except DownloadCancelled:
+                        raise
+                    except Exception as e:
+                        print(f"[downloader] Chyba při merge: {e}")
+                        import traceback; traceback.print_exc()
+                        ok = False
+                if ok and tile_cache.owns(path):
+                    tile_cache.drop_page_cache(path)
+                else:
+                    os.remove(path)   # i vadný soubor z cache, ať se příště stáhne znovu
         finally:
-            for _ in tiles:
-                slots.release()   # při zrušení ať vlákna nezůstanou čekat
             pool.shutdown(wait=True, cancel_futures=True)
             shutil.rmtree(raw_dir, ignore_errors=True)
         return got_any, (merger.finish() and ok)

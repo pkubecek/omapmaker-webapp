@@ -16,13 +16,13 @@ export function markWhatsNewSeen() {
   try { localStorage.setItem(WHATS_NEW_KEY, APP_VERSION); } catch { /* private mode apod. */ }
 }
 
-// Mapové znaky (rozměry podle symbols10.xml, 1 mm na mapě = 24 px):
-// 407 šrafa á 0,89 mm, čára 0,13 mm; 409 á 0,44 mm, čára 0,15 mm;
-// vrstevnice 0,21 mm, spádovka 0,47 mm. Barvy jako v mapě.
+// Mapové znaky (rozměry podle symbols10.xml, 1 mm na mapě = 16 px):
+// 407 šrafa á 1,26 mm, čára 0,18 mm; 409 á 0,63 mm, čára 0,21 mm.
+// Barvy jako v mapě.
 const MAP_GREEN = '#3dff17';
 const MAP_BROWN = '#d15c00';
-const SYMBOL_407 = { spacing: 21.3, width: 3.1 };
-const SYMBOL_409 = { spacing: 10.7, width: 3.6 };
+const SYMBOL_407 = { spacing: 20.2, width: 2.9 };
+const SYMBOL_409 = { spacing: 10.1, width: 3.4 };
 
 function HatchSwatch({ spacing, width, w = 36, h = 36 }) {
   const xs = [];
@@ -70,6 +70,39 @@ function GullyIcon() {
     </svg>
   );
 }
+
+const NEWS_1_7 = [
+  {
+    icon: '🎚',
+    title: 'Ladění hotové mapy',
+    desc: 'Interval a vyhlazení vrstevnic, výšky vegetace, sklon skal i velikost kupek a prohlubní teď můžete měnit posuvníky přímo v okně hotové mapy a výsledek hned vidíte. Klikněte v něm na „Doladit mapu“. Až budete spokojení, tlačítkem „Přepočítat PNG a GPKG“ se nastavení přenese i do souborů ke stažení.',
+  },
+  {
+    icon: '📱',
+    title: 'Tablety a telefony',
+    desc: 'Aplikace se přizpůsobí displeji na výšku i na šířku. Na tabletu je mapa vedle panelu s nastavením a výstupem, na telefonu se mezi nimi přepíná. Otočením se nic neztratí, ani rozběhnuté stahování.',
+  },
+  {
+    icon: '🪨',
+    title: 'Skály podle skutečného tvaru',
+    desc: 'Skalní věže a bloky se kreslí jako půdorys (206) a mezi nimi zůstávají volné průchody. Holé stěny, třeba v lomu, jsou čáry po horní hraně s čárkami po svahu (201, nízké 202).',
+  },
+  {
+    icon: '📍',
+    title: 'Georeferencované PNG',
+    desc: 'Mapa v PNG se teď stahuje v ZIPu i s world file a souřadnicovým systémem. Po rozbalení se v QGIS a dalších GIS programech rovnou zobrazí na správném místě.',
+  },
+  {
+    icon: '🌐',
+    title: 'Průběh a chyby i v angličtině',
+    desc: 'V anglické verzi se teď anglicky zobrazuje i průběh stahování a generování, log a chybové hlášky.',
+  },
+  {
+    icon: '🔧',
+    title: 'Opravy',
+    desc: 'Opakované stažení stejné oblasti v Česku je rychlejší. Když chybí model povrchu nebo nepokrývá celou oblast, aplikace na to upozorní.',
+  },
+];
 
 const NEWS_1_6 = [
   {
@@ -141,6 +174,7 @@ const NEWS_1_5 = [
 
 // Historie verzí, nejnovější první. date = měsíc vydání (YYYY-MM), nepovinné.
 export const RELEASES = [
+  { version: '1.7', items: NEWS_1_7 },
   { version: '1.6', items: NEWS_1_6 },
   { version: '1.5', items: NEWS_1_5 },
 ];
@@ -158,7 +192,7 @@ const S = {
     borderRadius: 12,
     width: 560,
     maxWidth: '95vw',
-    maxHeight: '90vh',
+    maxHeight: '92%',
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',

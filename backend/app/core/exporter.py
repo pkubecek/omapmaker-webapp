@@ -70,7 +70,10 @@ class OomCollector:
         self._standard = standard_for_scale(scale)
         self._geojson_rows: list = []
 
-    def collect(self, sym_key: str, gdf: gpd.GeoDataFrame, group: str | None = None):
+    def collect(self, sym_key: str, gdf: gpd.GeoDataFrame, group: str | None = None,
+                lidar: bool = False):
+        """lidar=True: vrstva spočtená z výškových dat, kterou umí okno mapy
+        přepočítat podle posuvníků (v náhledu ji pak nahradí)."""
         if gdf is None or gdf.empty:
             return
         code = _oom_isom_code(sym_key)
@@ -93,6 +96,7 @@ class OomCollector:
             "sym_key": sym_key,
             "code": code,
             "group": group or "other",
+            "lidar": lidar,
             "geometry": gdf.geometry,
         })
 
@@ -149,12 +153,14 @@ class OomCollector:
                 except Exception as e:
                     print(f"[exporter] Chyba {layer_name} [{kind}]: {e}")
 
+        if written:
+            _widen_extents(output_path)
         print(f"[exporter] GPKG export ({self._standard}): {written} vrstev → {output_path}")
 
     def export_geojson(self, output_path: str, simplify_tolerance: float | None = None):
         """
         Uloží lehký GeoJSON se všemi sesbíranými prvky, properties =
-        {code, sym_key, group}. Souřadnice zůstávají v `self._crs` (bez
+        {code, sym_key, group, lidar}. Souřadnice zůstávají v `self._crs` (bez
         reprojekce do WGS84) — frontend je jen škáluje do SVG viewBoxu pro
         schematický náhled, nekreslí je nad podkladovou mapou.
 
@@ -170,9 +176,13 @@ class OomCollector:
         for row in self._geojson_rows:
             geom = row["geometry"]
             if simplify_tolerance:
-                geom = geom.simplify(simplify_tolerance, preserve_topology=True)
+                # skály jemněji: hrubé obrysy by zavřely průchody mezi věžemi
+                rock = row["lidar"] and row["sym_key"] in ("sym201", "sym202", "sym206")
+                geom = geom.simplify(min(simplify_tolerance, 0.5) if rock else simplify_tolerance,
+                                     preserve_topology=True)
             gdf = gpd.GeoDataFrame(
-                {"code": row["code"], "sym_key": row["sym_key"], "group": row["group"]},
+                {"code": row["code"], "sym_key": row["sym_key"], "group": row["group"],
+                 "lidar": row["lidar"]},
                 geometry=geom, crs=self._crs, index=geom.index,
             )
             frames.append(gdf)
@@ -193,6 +203,19 @@ def export_gpkg(layers: dict, output_path: str, current_crs: str = "EPSG:5514",
     for sym_key, gdf in layers.items():
         collector.collect(sym_key, gdf)
     collector.export(output_path)
+
+
+def _widen_extents(gpkg_path: str, margin: float = 100.0):
+    """Zvětší rozsah vrstev zapsaný v GPKG. OOM podle něj import ořezává: body
+    přesně na okraji zahodí a linie, které se ho dotýkají, rozdělí."""
+    import sqlite3
+    con = sqlite3.connect(gpkg_path)
+    try:
+        with con:
+            con.execute("UPDATE gpkg_contents SET min_x = min_x - ?, min_y = min_y - ?, "
+                        "max_x = max_x + ?, max_y = max_y + ?", (margin,) * 4)
+    finally:
+        con.close()
 
 
 def _gpkg_layer_srs(gpkg_path: str, layer_name: str) -> str | None:
@@ -241,4 +264,6 @@ def filter_gpkg(src_path: str, dst_path: str, codes) -> int:
             gdf = gdf.set_crs(srs_wkt, allow_override=True)
         gdf.to_file(dst_path, layer=layer_name, driver="GPKG")
         written += 1
+    if written:
+        _widen_extents(dst_path)
     return written
