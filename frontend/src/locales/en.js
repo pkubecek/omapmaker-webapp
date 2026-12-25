@@ -32,6 +32,10 @@ const EN = {
   'Výsledek už byl ze serveru smazán — pro nové stažení spusť generování znovu.':
     'The result has already been deleted from the server — run the generation again to download it.',
   'Analýza dokončena.': 'Processing finished.',
+  'Chybí model povrchu (DMP), mapa je proto bez vegetace. Bílá plocha neznamená les.':
+    'The surface model (DSM) is missing, so the map has no vegetation. White areas do not mean forest.',
+  'Model povrchu (DMP) nepokrývá celou oblast. V části mapy chybí vegetace, bílá plocha tam neznamená les.':
+    'The surface model (DSM) does not cover the whole area. Part of the map has no vegetation, and white there does not mean forest.',
   'Job zrušen.': 'Job cancelled.',
   'Chyba při komunikaci se serverem.': 'Error communicating with the server.',
   'Odesílám data...': 'Uploading data...',
@@ -165,6 +169,7 @@ const EN = {
   'DSM (ČR):': 'DSM (CZ):',
   'DMP OK (doporučeno)': 'DMP OK (recommended)',
   'DTM 2m · EPSG:25833 · bez DSM': 'DTM 2m · EPSG:25833 · no DSM',
+  'DMR + DMP': 'DTM + DSM',
   'Stáhnout DMR + DMP': 'Download DTM + DSM',
   'Oblast je příliš velká ({w} × {h} km), max. {max} × {max} km': 'Area too large ({w} × {h} km), max {max} × {max} km',
   'Staženo': 'Downloaded',
@@ -184,7 +189,7 @@ const EN = {
   'Ortofoto': 'Orthophoto',
   'Jak na to?': 'How it works',
   'Vyberte oblast – nástroj Výběr oblasti': 'Select an area – use the Select area tool',
-  'Táhněte myší pro výběr oblasti — pak stáhněte data a ta se sama nahrají jako vstupní':
+  'Tažením vyberte oblast — pak stáhněte data a ta se sama nahrají jako vstupní':
     'Drag to select an area — then download the data and it will be loaded as input automatically',
   'GitHub — zdrojový kód': 'GitHub — source code',
   'Mapový portál ČSOS': 'Czech Orienteering Federation map portal',
@@ -237,6 +242,49 @@ const EN = {
   'Připravuji GPKG…': 'Preparing GPKG…',
   'Exportovat GPKG pro OOM': 'Export GPKG for OOM',
   'výběr': 'selection',
+  'Ladění hotové mapy': 'Fine-tuning a finished map',
+  'Interval a vyhlazení vrstevnic, výšky vegetace, sklon skal i velikost kupek a prohlubní teď můžete měnit posuvníky přímo v okně hotové mapy a výsledek hned vidíte. Klikněte v něm na „Doladit mapu“. Až budete spokojení, tlačítkem „Přepočítat PNG a GPKG“ se nastavení přenese i do souborů ke stažení.':
+    'Contour interval and smoothing, vegetation heights, rock slope and the size of knolls and depressions can now be changed with sliders right in the finished map window, and you see the result at once. Click “Fine-tune the map” there. When you are happy with it, “Recompute PNG and GPKG” carries the settings over to the downloads.',
+  'Tablety a telefony': 'Tablets and phones',
+  'Velikosti znaků podle mapového klíče': 'Symbol sizes match the mapping standard',
+  'Rozměry znaků jsou opravené v PNG, v GPKG i v tabulkách CRT. Měřítka 1:10 000 a 1:15 000 odpovídají klíči ISOM 2017-2, měřítko 1:4 000 klíči ISSprOM 2019-2.':
+    'Symbol dimensions are corrected in the PNG, the GPKG and the CRT tables. Scales 1:10,000 and 1:15,000 follow ISOM 2017-2, scale 1:4,000 follows ISSprOM 2019-2.',
+  'Průběh a chyby i v angličtině': 'Progress and errors in English too',
+  'V anglické verzi se teď anglicky zobrazuje i průběh stahování a generování, log a chybové hlášky.':
+    'The English version now also shows download and generation progress, the log and error messages in English.',
+  'Opakované stažení stejné oblasti v Česku je rychlejší. Když chybí model povrchu nebo nepokrývá celou oblast, aplikace na to upozorní.':
+    'Downloading the same area in Czechia again is faster. If the surface model is missing or does not cover the whole area, the app tells you.',
+  'Vyberte celou sadu shapefile souborů (.shp, .dbf, .shx, .prj). V seznamu se zobrazí jen .shp soubory. Název musí odpovídat vrstvě ZABAGED® (např. "VodniTok.shp")':
+    'Select the whole set of shapefile files (.shp, .dbf, .shx, .prj). Only the .shp files appear in the list. The name must match the ZABAGED® layer (e.g. "VodniTok.shp")',
+  'Jakákoliv jiná vrstva ve formátu .shp, která svým názvem odpovídá danému znaku (např. "301.shp")':
+    'Any other .shp layer whose name matches the symbol code (e.g. "301.shp")',
+  'Aplikace se přizpůsobí displeji na výšku i na šířku. Na tabletu je mapa vedle panelu s nastavením a výstupem, na telefonu se mezi nimi přepíná. Otočením se nic neztratí, ani rozběhnuté stahování.':
+    'The app adapts to both portrait and landscape screens. On a tablet the map sits next to a panel with settings and output; on a phone you switch between them. Rotating the device loses nothing, not even a running download.',
+  'Vektor': 'Vector',
+  'Ladění': 'Fine-tuning',
+  'Doladit mapu': 'Fine-tune the map',
+  'Měňte parametry a mapa se hned překreslí.': 'Change the settings and the map redraws right away.',
+  'Načítám podklady…': 'Loading data…',
+  'Podklady pro ladění se nepodařilo načíst.': 'The fine-tuning data could not be loaded.',
+  'Tenhle prohlížeč ladění nepodporuje. Zkuste novější verzi.': 'This browser does not support fine-tuning. Try a newer version.',
+  'Vrstevnice': 'Contours',
+  'Interval': 'Interval',
+  'Vyhlazení': 'Smoothing',
+  'Výška vegetace': 'Vegetation height',
+  'Minimální sklon': 'Minimum slope',
+  'Min. průměr': 'Min. diameter',
+  'Max. průměr': 'Max. diameter',
+  'Min. hloubka': 'Min. depth',
+  'Min. výška': 'Min. height',
+  'počítám…': 'computing…',
+  'Přepočítat PNG a GPKG': 'Recompute PNG and GPKG',
+  'Přepočítávám PNG a GPKG…': 'Recomputing PNG and GPKG…',
+  'Vrátit původní nastavení': 'Restore previous settings',
+  'PNG a GPKG odpovídají nastavení.': 'PNG and GPKG match the settings.',
+  'Přepočet se nepovedl: {msg}': 'Recomputing failed: {msg}',
+  'Výpočet v prohlížeči selhal. Načtěte stránku znovu.': 'The calculation in the browser failed. Reload the page.',
+  'PNG a GPKG mají zatím předchozí nastavení. Nové do nich dostanete tlačítkem „Přepočítat PNG a GPKG“.':
+    'PNG and GPKG still have the previous settings. Use “Recompute PNG and GPKG” to update them.',
   'Zapnout vše': 'Show all',
   'Vypnout vše': 'Hide all',
   'Terén / vrstevnice': 'Terrain / contours',
@@ -257,23 +305,23 @@ const EN = {
   'Generování map pro OB': 'Generating orienteering maps',
   'KROK': 'STEP',
   'Stáhněte data': 'Download data',
-  'V mapovém okně vyberte oblast nástrojem "Výběr oblasti" —> táhněte myší. Nad mapou se zobrazí panel pro stažení DMR a DMP dat. Vyberte zdroj dat pro vybranou zemi a klikněte na "Stáhnout". Stahování trvá několik desítek sekund pro ČR pro jiné země může být doba stahování delší. Když se data stáhnou, automaticky se vloží jako vstupní':
-    'In the map, choose the "Select area" tool and drag with the mouse. A panel for downloading the DTM and DSM appears above the map. Pick the data source for the country and click "Download". Downloading takes a few tens of seconds for Czechia and can take longer elsewhere. Once downloaded, the data is loaded as input automatically.',
+  'V mapovém okně vyberte oblast nástrojem "Výběr oblasti" tažením. Nad mapou se zobrazí panel pro stažení DMR a DMP dat. Vyberte zdroj dat pro vybranou zemi a klikněte na "Stáhnout". Stahování trvá několik desítek sekund pro ČR pro jiné země může být doba stahování delší. Když se data stáhnou, automaticky se vloží jako vstupní':
+    'In the map, choose the "Select area" tool and drag over the map. A panel for downloading the DTM and DSM appears above the map. Pick the data source for the country and click "Download". Downloading takes a few tens of seconds for Czechia and can take longer elsewhere. Once downloaded, the data is loaded as input automatically.',
   'Nebo nahrajte vlastní soubory': 'Or upload your own files',
-  'Máte-li vlastní LiDAR data, přetáhněte je do levého panelu.Oba modely, DMR (digitální model reliéfu) a DMP (digitální model povrchu), musí být ve formátu .las, .laz. Aplikace nerozezná data DMR a DMP v jednom souboru.':
-    'If you have your own LiDAR data, drop it into the left panel. Both models, the DTM (digital terrain model) and the DSM (digital surface model), must be .las or .laz files. The app cannot separate a DTM and DSM stored in one file.',
+  'Máte-li vlastní LiDAR data, vložte je do panelu Nastavení. Oba modely, DMR (digitální model reliéfu) a DMP (digitální model povrchu), musí být ve formátu .las, .laz. Aplikace nerozezná data DMR a DMP v jednom souboru.':
+    'If you have your own LiDAR data, add it in the Settings panel. Both models, the DTM (digital terrain model) and the DSM (digital surface model), must be .las or .laz files. The app cannot separate a DTM and DSM stored in one file.',
   'Nastavte parametry mapy': 'Set the map parameters',
-  'V levém panelu nastavte souřadnicový systém výstupu, měřítko (1:10 000 nebo 1:15 000), formát papíru (pokud chcete výstu primárně v PNG) a parametry zpracování. U každého parametru najdete nápovědu po najetí na ikonu "?"':
-    'In the left panel set the scale, the paper format (if you mainly want a PNG) and the processing parameters. Hover over the "?" icon next to each parameter for help.',
+  'V panelu Nastavení zvolte měřítko (1:10 000 nebo 1:15 000), formát papíru (pokud chcete výstup primárně v PNG) a parametry zpracování. U každého parametru najdete nápovědu pod ikonou "?"':
+    'In the Settings panel set the scale, the paper format (if you mainly want a PNG) and the processing parameters. The "?" icon next to each parameter shows help.',
   'Generujte mapu': 'Generate the map',
-  'Klikněte na "Generovat mapu" v pravé liště. Zpracování trvá obvykle 2–10 minut podle velikosti oblasti. Průběh sledujte v pravém panelu.':
-    'Click "Generate map" in the right panel. Processing usually takes 2–10 minutes depending on the area size. Follow the progress in the right panel.',
+  'Klikněte na "Generovat mapu" v panelu Výstup. Zpracování trvá obvykle 2–10 minut podle velikosti oblasti. Průběh uvidíte hned pod tlačítkem.':
+    'Click "Generate map" in the Output panel. Processing usually takes 2–10 minutes depending on the area size. The progress is shown right below the button.',
   'Volitelná ZABAGED® data': 'Optional ZABAGED® data',
   'Zakliknutím checkboxu je možné vykreslit také data ze ZABAGED®, zatím pouze bez možnosti výběru jednotlivých vrstev.':
     'Tick the checkbox to also draw data from ZABAGED® (Czech vector database), for now without choosing individual layers.',
   'Stáhněte výsledky': 'Download the results',
-  'Po dokončení si stáhněte PNG mapu (600 DPI) nebo GPKG soubor, který je možné importovat do OpenOrienteering Mapperu pomocí CRT souboru, který stáhnete také v pravé liště':
-    'When finished, download the PNG map (600 DPI) or the GPKG file, which you can import into OpenOrienteering Mapper using the CRT file, also available in the right panel.',
+  'Po dokončení si stáhněte PNG mapu (600 DPI) nebo GPKG soubor, který je možné importovat do OpenOrienteering Mapperu pomocí CRT souboru, který stáhnete také v panelu Výstup':
+    'When finished, download the PNG map (600 DPI) or the GPKG file, which you can import into OpenOrienteering Mapper using the CRT file, also available in the Output panel.',
   'Tip:': 'Tip:',
   'Pro oblast 3×3 km počítejte s 8 minutami zpracování. Větší oblasti se automaticky rozdělí na dlaždice.':
     'Expect about 8 minutes of processing for a 3×3 km area. Larger areas are split into tiles automatically.',
@@ -284,7 +332,7 @@ const EN = {
   // ── Průvodce ────────────────────────────────────────────────────────
   'Průvodce, krok {i} z {n}': 'Tour, step {i} of {n}',
   'Vyberte oblast': 'Select an area',
-  'Klikněte na „Výběr oblasti“ a tažením myší vyznačte území, které chcete zmapovat. Nad mapou se pak objeví panel pro stažení DMR a DMP.':
+  'Klikněte na „Výběr oblasti“ a tažením vyznačte území, které chcete zmapovat. Nad mapou se pak objeví panel pro stažení DMR a DMP.':
     'Click “Select area” and drag to mark the area you want to map. A panel for downloading the DTM and DSM then appears above the map.',
   'Stažená data se sem vloží automaticky. Máte-li vlastní LiDAR (.las / .laz), přetáhněte ho sem.':
     'Downloaded data is placed here automatically. If you have your own LiDAR (.las / .laz), drop it here.',

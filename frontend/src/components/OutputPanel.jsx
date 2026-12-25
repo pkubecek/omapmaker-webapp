@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getPngUrl, getPreviewUrl, getGpkgUrl, getVectorsUrl, getColorsUrl, renderCustomPng, downloadFile } from '../api';
 import ResultViewer from './ResultViewer';
-import { t as tr, useT } from '../i18n';
+import { t as tr, tServer, useT } from '../i18n';
 
 const S = {
   panel: {
@@ -83,6 +83,11 @@ const S = {
     fontSize: 11,
     color: 'var(--text-secondary)',
   },
+  warning: {
+    marginTop: 8, padding: '7px 9px',
+    borderRadius: 'var(--radius-md)', border: '0.5px solid #c96a3a',
+    color: '#c96a3a', fontSize: 11, lineHeight: 1.4,
+  },
   logWrap: {
     fontFamily: 'var(--mono)',
     fontSize: 10,
@@ -108,6 +113,9 @@ const S = {
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    maxWidth: 420,
+    marginLeft: 'auto',
+    marginRight: 'auto',
   },
   previewImg: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
   previewPlaceholder: { textAlign: 'center', color: 'var(--text-muted)', padding: 16 },
@@ -151,7 +159,7 @@ const S = {
 function RunBtn({ disabled, onClick, children }) {
   const [hovered, setHovered] = useState(false);
   return (
-    <button
+    <button className="tap"
       onClick={onClick}
       disabled={disabled}
       onMouseEnter={() => setHovered(true)}
@@ -197,12 +205,12 @@ function DlBtn({ href, download, disabled, primary, onClick, children }) {
   };
 
   if (disabled) {
-    return <button style={baseStyle} disabled>{children}</button>;
+    return <button className="tap" style={baseStyle} disabled>{children}</button>;
   }
 
   if (onClick) {
     return (
-      <button
+      <button className="tap"
         onClick={onClick}
         style={baseStyle}
         onMouseEnter={() => setHovered(true)}
@@ -224,7 +232,7 @@ function DlBtn({ href, download, disabled, primary, onClick, children }) {
       await downloadFile(href, download);
     } catch (err) {
       console.error('Stažení selhalo', err);
-      setError(err.message || tr('Stažení selhalo'));
+      setError(tServer(err.message) || tr('Stažení selhalo'));
     } finally {
       setBusy(false);
     }
@@ -232,7 +240,7 @@ function DlBtn({ href, download, disabled, primary, onClick, children }) {
 
   return (
     <>
-      <a
+      <a className="tap"
         href={href}
         download={download}
         onClick={handleDownload}
@@ -320,7 +328,7 @@ function etaColor(remainingSec) {
 function CancelBtn({ onClick }) {
   const [hovered, setHovered] = useState(false);
   return (
-    <button
+    <button className="tap-area"
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -332,7 +340,10 @@ function CancelBtn({ onClick }) {
   );
 }
 
-export default function OutputPanel({ job, logLines, canRun, running, onRun, onCancel, onReportError, isMobile }) {
+// Po přepočtu mají soubory stejnou adresu → číslo verze, ať je prohlížeč nevezme z paměti
+const versioned = (url, rev) => (rev ? `${url}${url.includes('?') ? '&' : '?'}v=${rev}` : url);
+
+export default function OutputPanel({ job, logLines, canRun, running, onRun, onCancel, onReportError, tuning, fill }) {
   const t = useT();
   const logRef = useRef(null);
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -343,7 +354,7 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
   const [selectedCodes, setSelectedCodes] = useState(null); // null = vše
   const [exporting, setExporting] = useState(false);
   const [customPngUrl, setCustomPngUrl] = useState(null);
-  const { status = 'idle', progress = 0, step = '', jobId = null, started_at: startedAt = null, queuePosition = null } = job || {};
+  const { status = 'idle', progress = 0, step = '', jobId = null, started_at: startedAt = null, queuePosition = null, warnings = [], scale = null } = job || {};
   const isQueued = status === 'queued';
   const isDone = status === 'done';
   const isError = status === 'error';
@@ -364,6 +375,10 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
     if (!isDone) setViewerOpen(false);
   }, [isDone, jobId]);
 
+  // Přepočet s novým nastavením přepsal soubory, vlastní výběr vrstev je zastaralý
+  const { rev } = tuning;
+  useEffect(() => { setCustomPngUrl(null); }, [rev]);
+
   // Stáhni vektorová data pro live náhled, jakmile je job hotový
   useEffect(() => {
     if (!isDone || !jobId) { setVectorData(null); setSymbolColors(null); return; }
@@ -383,7 +398,7 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
 
   const panelStyle = {
     ...S.panel,
-    width: isMobile ? '100%' : 'clamp(240px, 20vw, 320px)',
+    width: fill ? '100%' : 'clamp(240px, 20vw, 320px)',
   };
 
   const handleExportCustomPng = async () => {
@@ -400,7 +415,8 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
     }
   };
 
-  const currentPngUrl = customPngUrl || (jobId ? getPngUrl(jobId) : undefined);
+  const currentPngUrl = customPngUrl || (jobId ? versioned(getPngUrl(jobId), rev) : undefined);
+  const currentGpkgUrl = jobId ? versioned(getGpkgUrl(jobId, selectedCodes), rev) : undefined;
   // GPKG se exportuje jen s vrstvami zakliknutými ve výběru (null = vše)
   const noLayersSelected = selectedCodes !== null && selectedCodes.size === 0;
 
@@ -451,8 +467,11 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
         <div style={S.stepText}>
           {status === 'idle'
             ? t('Nahrajte DMR a DMP, pak klikněte Generovat mapu')
-            : step || '—'}
+            : tServer(step) || '—'}
         </div>
+        {isDone && warnings.map((w) => (
+          <div key={w} role="status" style={S.warning}>⚠ {t(w)}</div>
+        ))}
         {isError && onReportError && (
           <button
             onClick={onReportError}
@@ -499,7 +518,7 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
             <>
               <img
                 style={S.previewImg}
-                src={customPngUrl || getPreviewUrl(jobId)}
+                src={customPngUrl || versioned(getPreviewUrl(jobId), rev)}
                 alt={t('Náhled vygenerované mapy')}
                 onError={(e) => { e.target.style.display = 'none'; }}
               />
@@ -528,17 +547,22 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
         {viewerOpen && isDone && jobId && (
           <ResultViewer
             onClose={() => setViewerOpen(false)}
-            isMobile={isMobile}
-            vectorData={vectorData}
+            vectorData={tuning.vectors || vectorData}
             vectorsLoading={vectorsLoading}
             symbolColors={symbolColors}
             selectedCodes={selectedCodes}
             onSelectedChange={setSelectedCodes}
             pngUrl={currentPngUrl}
-            gpkgUrl={getGpkgUrl(jobId, selectedCodes)}
+            gpkgUrl={currentGpkgUrl}
             onRenderCustom={handleExportCustomPng}
             exporting={exporting}
+            tuning={tuning}
+            scale={scale}
           />
+        )}
+
+        {tuning.dirty && (
+          <div style={S.warning}>{t('PNG a GPKG mají zatím předchozí nastavení. Nové do nich dostanete tlačítkem „Přepočítat PNG a GPKG“.')}</div>
         )}
 
         <DlBtn href={isDone && jobId ? currentPngUrl : undefined}
@@ -546,7 +570,7 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
           ↓ {t('Stáhnout mapu v PNG')}
         </DlBtn>
 
-        <DlBtn href={isDone && jobId && !noLayersSelected ? getGpkgUrl(jobId, selectedCodes) : undefined}
+        <DlBtn href={isDone && jobId && !noLayersSelected ? currentGpkgUrl : undefined}
           download="OMap.gpkg" disabled={!isDone || noLayersSelected}>
           ↓ {t('Exportovat GPKG pro OpenOrienteeringMapper')}
         </DlBtn>

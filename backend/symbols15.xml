@@ -1,544 +1,627 @@
 <?xml version='1.0' encoding='utf-8'?>
+<!--
+  Mapový klíč 1:15 000 podle ISOM 2017-2
+
+  VYGENEROVÁNO z tools/build_symbols.py — needitovat ručně, rozměry v mm
+  se mění tam. Tloušťky, čárkování a rastry jsou v bodech, tvary bodových
+  znaků a vzory podél čar v metrech v terénu.
+-->
 <root>
+    <!-- 101 Vrstevnice -->
     <symbol id="sym101" type="line">
-        <style color="#d15c00" linewidth="0.397" linestyle="solid" />
+        <style color="#d15c00" linewidth="0.3969" linestyle="solid" capstyle="butt" />
     </symbol>
+    <!-- 102 Zesílená vrstevnice -->
     <symbol id="sym102" type="line">
-        <style color="#d15c00" linewidth="0.709" linestyle="solid" />
+        <style color="#d15c00" linewidth="0.7087" linestyle="solid" capstyle="butt" />
     </symbol>
+    <!-- 103 Doplňková vrstevnice -->
     <symbol id="sym103" type="line">
-        <style color="#d15c00" linewidth="0.2835" linestyle="(0, (5.67, 0.567))" />
+        <style color="#d15c00" linewidth="0.2835" linestyle="(0, (5.6693, 0.5669))" capstyle="butt" />
     </symbol>
+    <!-- 104 Sráz -->
     <symbol id="sym104" type="line">
-        <style color="#d15c00" linewidth="0.6" linestyle="solid" capstyle="butt" />
-        <style_ticks length="4" spacing="5" linewidth="0.3969" color="#d15c00" />
+        <style color="#d15c00" linewidth="0.5102" linestyle="solid" capstyle="butt" />
+        <style_ticks linewidth="0.3969" color="#d15c00" segments="((0, 0, 0, 7.35),)" spacing="7.5" start="3.75" />
     </symbol>
+    <!-- 105 Zemní val: čára -->
     <symbol id="sym105-1a" type="line">
-        <style color="#d15c00" linewidth="0.5103" linestyle="solid" />
+        <style color="#d15c00" linewidth="0.5102" linestyle="solid" capstyle="butt" />
     </symbol>
+    <!-- 105 Zemní val: tečky -->
     <symbol id="sym105-1b" type="line">
-        <style color="#d15c00" linewidth="1.27575" linestyle="(0, (0.00667, 5.67))" solid_capstyle="round" />
+        <style color="#d15c00" linewidth="0" linestyle="solid" capstyle="butt" />
+        <style_dots diameter="1.2756" color="#d15c00" spacing="30" start="15" />
     </symbol>
+    <!-- 106 Zbořený zemní val -->
+    <symbol id="sym106" type="line">
+        <style color="#d15c00" linewidth="0.5102" linestyle="(0, (4.6772, 0.9921))" capstyle="butt" />
+        <style_dots diameter="1.2756" color="#d15c00" spacing="30" start="12.375" />
+    </symbol>
+    <!-- 107 Erozní rýha -->
     <symbol id="sym107" type="line">
-        <style color="#d15c00" linewidth="0.709" linestyle="solid" />
+        <style color="#d15c00" linewidth="0.7087" linestyle="solid" capstyle="butt" taper="11.25" />
     </symbol>
+    <!-- 108 Malá erozní rýha -->
     <symbol id="sym108" type="line">
-        <style color="#d15c00" linewidth="0.71" linestyle="(0, (0.00667, 3))" solid_capstyle="round" />
+        <style color="#d15c00" linewidth="0.7087" linestyle="(0, (0.001, 1.2756))" capstyle="round" />
     </symbol>
+    <!-- 109 Kupka -->
     <symbol id="sym109" type="point">
-        <path d="M 3.75 0 A 3.75 3.75 0 0 3.75 -3.75 0 A 3.75 3.75 0 0 3.75 3.75 0 Z" />
-        <style facecolor="#d15c00" edgecolor="#d15c00" linewidth="0" />
+        <path d="M 3.75 0 A 3.75 3.75 0 0 1 -3.75 0 A 3.75 3.75 0 0 1 3.75 0 Z" />
+        <style facecolor="#d15c00" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 110 Protáhlá kupka -->
+    <symbol id="sym110" type="point">
+        <path d="M 0 -6 C 1.6569 -6 3 -3.3138 3 0 C 3 3.3138 1.6569 6 0 6 C -1.6569 6 -3 3.3138 -3 0 C -3 -3.3138 -1.6569 -6 0 -6 Z" />
+        <style facecolor="#d15c00" edgecolor="none" linewidth="0" />
+    </symbol>
+    <!-- 111 Prohlubeň -->
     <symbol id="sym111" type="point">
-        <path d="M -5 0 A 5 5 0 0 5 5 0" />
-        <style facecolor="none" edgecolor="#d15c00" linewidth="0.51" />
+        <path d="M -4.65 -3.0435 A 4.65 4.65 0 0 0 4.65 -3.0435" />
+        <style facecolor="none" edgecolor="#d15c00" linewidth="0.5102" />
     </symbol>
+    <!-- 112 Jáma -->
     <symbol id="sym112" type="point">
-        <path d="M -3.333 -3.333 L 0 4 L 3.333 -3.333" />
-        <style facecolor="none" edgecolor="#d15c00" linewidth="0.51" />
+        <path d="M -5.25 -4.53 L -2.3029 -4.53 L 0 0.7338 L 2.3029 -4.53 L 5.25 -4.53 L 0 7.47 Z" />
+        <style facecolor="#d15c00" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 113 Rozbitý povrch -->
+    <symbol id="sym113" type="area">
+        <style facecolor="none" edgecolor="none" linewidth="0" dotcolor="#d15c00" dottile="(8.299, 8.299)" dotpattern="((0.99, 6.5836, 0), (6.3117, 7.944, 0), (5.2153, 2.2422, 0), (7.8038, 7.1099, 0), (3.1629, 4.8787, 0), (3.7328, 1.9231, 0), (3.3388, 3.3738, 0), (3.8222, 7.4683, 0), (6.2822, 1.1598, 0), (3.1245, 0.5364, 0), (7.0968, 4.6459, 0), (4.3096, 5.8206, 0), (1.864, 3.3137, 0), (2.216, 1.7878, 0), (4.9424, 0.405, 0), (2.4577, 6.2216, 0), (7.0286, 3.1501, 0), (6.6215, 6.2497, 0), (2.1271, 7.6979, 0), (0.4376, 4.016, 0), (0.8477, 1.1408, 0), (5.2559, 6.9449, 0), (0.5923, 2.5692, 0), (4.5478, 4.2118, 0), (0.0473, 5.4559, 0), (0.6717, 8.0174, 0), (5.6751, 5.1314, 0), (7.6486, 1.7944, 0), (1.6545, 4.9103, 0), (7.6124, 0.3297, 0))" dotsize="0.5669" />
+    </symbol>
+    <!-- 114 Velmi rozbitý povrch -->
+    <symbol id="sym114" type="area">
+        <style facecolor="none" edgecolor="none" linewidth="0" dotcolor="#d15c00" dottile="(5.4893, 5.4893)" dotpattern="((1.1809, 0.0841, 0), (3.3671, 1.7283, 0), (3.8639, 0.8488, 0), (0.3502, 3.8677, 0), (1.9797, 4.6238, 0), (4.665, 4.7777, 0), (2.1499, 0.1213, 0), (0.0916, 4.7906, 0), (2.652, 1.0741, 0), (3.8698, 5.2356, 0), (1.924, 2.9038, 0), (4.7918, 3.8108, 0), (4.3988, 2.8921, 0), (1.0162, 4.6122, 0), (3.8442, 4.2045, 0), (2.8677, 2.5839, 0), (4.6973, 0.2977, 0), (0.186, 0.2249, 0), (1.3524, 3.708, 0), (1.6873, 0.9989, 0), (2.9614, 4.672, 0), (3.0863, 0.2049, 0), (0.7713, 1.8988, 0), (2.0861, 1.9161, 0), (5.2817, 2.0883, 0), (0.7395, 0.9689, 0), (5.4057, 3.0235, 0), (4.324, 1.8876, 0), (0.9103, 2.8386, 0), (5.2404, 1.1248, 0))" dotsize="0.5669" />
+    </symbol>
+    <!-- 115 Výrazný terénní tvar -->
+    <symbol id="sym115" type="point">
+        <path d="M 0 -5.0942 L 4.4117 2.5471 L -4.4117 2.5471 Z" />
+        <style facecolor="none" edgecolor="#d15c00" linewidth="0.5102" />
+    </symbol>
+    <!-- 201 Nepřekonatelný sráz -->
     <symbol id="sym201" type="line">
-        <style color="#000000" linewidth="0.99225" linestyle="solid" capstyle="butt" />
-        <style_ticks length="4" spacing="5" linewidth="0.3969" color="#000000" />
+        <style color="#000000" linewidth="0.9921" linestyle="solid" capstyle="butt" />
+        <style_ticks linewidth="0.3402" color="#000000" segments="((0, 0, 0, 8.625),)" spacing="7.5" start="3.75" />
     </symbol>
+    <!-- 202 Překonatelný sráz -->
     <symbol id="sym202" type="line">
-        <style color="#000000" linewidth="0.6" linestyle="solid" capstyle="butt" />
-        <style_ticks length="3.33333" spacing="4.33333" linewidth="0.3969" color="#000000" />
+        <style color="#000000" linewidth="0.7087" linestyle="solid" capstyle="butt" />
+        <style_ticks linewidth="0.3402" color="#000000" segments="((0, 0, 0, 7.875),)" spacing="7.5" start="3.75" />
     </symbol>
+    <!-- 203 Skalní jáma nebo jeskyně -->
     <symbol id="sym203-1" type="point">
-        <path d="M -3.333 -3.333 L 0 4 L 3.333 -3.333" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.4536" solid_capstyle="round" />
+        <path d="M -5.25 -4.665 L -2.6304 -4.665 L 0 1.3473 L 2.6304 -4.665 L 5.25 -4.665 L 0 7.335 Z" />
+        <style facecolor="#000000" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 203 Jeskyně se zřetelným vchodem -->
     <symbol id="sym203-2" type="point">
-        <path d="M 4.333 0 A 4.333 4.333 0 0 4.333 -4.333 0 A 4.333 4.333 0 0 4.333 4.333 0 Z" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.99225" />
+        <path d="M -5.25 -4.665 L -2.6304 -4.665 L 0 1.3473 L 2.6304 -4.665 L 5.25 -4.665 L 0 7.335 Z" />
+        <style facecolor="#000000" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 204 Balvan -->
     <symbol id="sym204" type="point">
-        <path d="M 3 0 A 3 3 0 0 3 -3 0 A 3 3 0 0 3 3 0 Z" />
-        <style facecolor="#000000" edgecolor="#000000" linewidth="0" />
+        <path d="M 3 0 A 3 3 0 0 1 -3 0 A 3 3 0 0 1 3 0 Z" />
+        <style facecolor="#000000" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 205 Velký balvan -->
     <symbol id="sym205" type="point">
-        <path d="M 4.5 0 A 4.5 4.5 0 0 4.5 -4.5 0 A 4.5 4.5 0 0 4.5 4.5 0 Z" />
-        <style facecolor="#000000" edgecolor="#000000" linewidth="0" />
+        <path d="M 4.5 0 A 4.5 4.5 0 0 1 -4.5 0 A 4.5 4.5 0 0 1 4.5 0 Z" />
+        <style facecolor="#000000" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 206 Obrovský balvan (půdorys) -->
     <symbol id="sym206" type="area">
         <style facecolor="#000000" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 207 Skupina balvanů -->
     <symbol id="sym207" type="point">
-        <path d="M 0 -3.333 L 4 4 L -4 4 Z" />
-        <style facecolor="#000000" edgecolor="#000000" linewidth="0" />
+        <path d="M 0 -6.9282 L 6 3.4641 L -6 3.4641 Z" />
+        <style facecolor="#000000" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 208 Balvanové pole -->
+    <symbol id="sym208" type="area">
+        <style facecolor="none" edgecolor="none" linewidth="0" dotcolor="#000000" dottile="(14.638, 14.638)" dotpattern="((4.6897, 10.0823, 195), (0.0303, 12.8286, 233), (3.2404, 7.4763, 154), (12.0387, 4.5169, 11), (11.3833, 0.1356, 13), (7.4625, 4.6284, 192), (2.54, 1.0762, 279), (5.4716, 13.9771, 45), (6.0073, 2.1597, 257), (4.51, 4.7865, 53), (9.6935, 2.6079, 188), (6.62, 7.6712, 126), (2.9459, 12.6962, 62), (7.2429, 11.6074, 346), (12.7406, 10.6628, 192), (9.1804, 9.2981, 13), (1.6446, 10.0601, 164), (0.2682, 7.4121, 62), (10.1581, 12.1042, 261), (8.3764, 14.533, 284), (14.1644, 1.1215, 161), (12.0243, 7.8638, 131), (9.639, 6.3622, 34), (0.3887, 3.9852, 357))" dotpolygon="((0.3543, 1.0687), (0.3543, -1.1991), (-0.7058, 0.1304))" />
+    </symbol>
+    <!-- 209 Husté balvanové pole -->
     <symbol id="sym209" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="1.9847" dotsize="0.45364" dotcolor="#000000" />
+        <style facecolor="none" edgecolor="none" linewidth="0" dotcolor="#000000" dottile="(8.7828, 8.7828)" dotpattern="((3.3015, 8.5576, 98), (0.9428, 1.8006, 269), (5.7868, 1.195, 200), (3.087, 6.7789, 70), (8.6484, 3.0757, 329), (1.6299, 0.2682, 149), (3.5237, 3.9499, 145), (8.6047, 0.291, 125), (4.3225, 5.623, 298), (5.6872, 6.8056, 178), (2.7414, 1.6971, 273), (7.1718, 5.9296, 77), (5.0425, 8.4129, 14), (8.777, 6.5453, 319), (1.6422, 3.4759, 96), (5.734, 4.6762, 60), (6.8727, 8.5045, 103), (4.4068, 2.3599, 105), (7.4885, 1.7155, 160), (7.4036, 4.2063, 327), (2.1133, 5.2338, 211), (1.4804, 7.3514, 68), (0.3527, 4.7874, 46), (6.127, 2.9352, 348))" dotpolygon="((0.3543, 1.0687), (0.3543, -1.1991), (-0.7058, 0.1304))" />
     </symbol>
+    <!-- 210 Kamenitý povrch, pomalý běh -->
     <symbol id="sym210" type="area">
-        <style facecolor="#000000" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="1.9847" dotsize="0.45364" dotcolor="#000000" />
+        <style facecolor="none" edgecolor="none" linewidth="0" dotcolor="#000000" dottile="(8.299, 8.299)" dotpattern="((3.7029, 5.0006, 0), (6.1974, 3.4009, 0), (0.7203, 7.7372, 0), (2.4015, 1.8658, 0), (1.8177, 4.0031, 0), (4.8483, 6.0344, 0), (0.8996, 1.5217, 0), (0.6869, 3.0137, 0), (0.9357, 6.2251, 0), (4.9135, 0.6108, 0), (2.1084, 7.2009, 0), (3.3861, 6.4678, 0), (7.5158, 2.6039, 0), (3.4192, 0.325, 0), (5.1541, 4.5592, 0), (6.2095, 8.1201, 0), (7.7696, 5.9021, 0), (1.9085, 0.4054, 0), (5.4818, 1.9791, 0), (6.2739, 6.5696, 0), (4.4699, 7.4975, 0), (7.5466, 7.4052, 0), (6.5747, 5.0101, 0), (4.6602, 3.1636, 0), (3.2369, 3.552, 0), (2.2414, 5.4598, 0), (8.0376, 0.555, 0), (0.4859, 4.7479, 0), (3.9383, 1.7934, 0), (6.7558, 1.2654, 0))" dotsize="0.5669" />
     </symbol>
+    <!-- 211 Kamenitý povrch, chůze -->
+    <symbol id="sym211" type="area">
+        <style facecolor="none" edgecolor="none" linewidth="0" dotcolor="#000000" dottile="(5.8683, 5.8683)" dotpattern="((2.8241, 4.4725, 0), (0.7081, 4.9867, 0), (3.1638, 3.1554, 0), (4.8131, 2.1439, 0), (4.6013, 4.7357, 0), (1.5362, 4.3961, 0), (3.6408, 5.1377, 0), (5.022, 3.7471, 0), (3.7606, 0.3175, 0), (0.9342, 0.1161, 0), (3.8067, 4.0293, 0), (5.6169, 4.6354, 0), (2.6245, 5.5212, 0), (0.6953, 1.1346, 0), (0.5274, 3.9126, 0), (3.6122, 2.1624, 0), (0.5946, 2.2005, 0), (1.5666, 1.752, 0), (2.8201, 0.6955, 0), (4.4967, 1.0812, 0), (5.7841, 3.0086, 0), (1.7821, 0.7091, 0), (4.2308, 3.0393, 0), (4.7283, 5.8014, 0), (1.241, 3.1267, 0), (2.6474, 1.7045, 0), (2.1789, 2.6165, 0), (2.2103, 3.6311, 0), (5.7743, 5.7117, 0), (5.5296, 1.3478, 0))" dotsize="0.5669" />
+    </symbol>
+    <!-- 212 Kamenitý povrch, prodírání -->
+    <symbol id="sym212" type="area">
+        <style facecolor="none" edgecolor="none" linewidth="0" dotcolor="#000000" dottile="(4.6813, 4.6813)" dotpattern="((1.7837, 0.3726, 0), (3.3642, 4.5803, 0), (2.2438, 1.0496, 0), (0.0026, 3.8127, 0), (4.4149, 2.6395, 0), (3.7661, 0.6451, 0), (0.5662, 1.3612, 0), (0.467, 3.1129, 0), (0.4544, 2.1959, 0), (4.5726, 0.8652, 0), (1.9792, 2.6381, 0), (1.1603, 2.6156, 0), (3.0755, 1.1285, 0), (2.6791, 0.3563, 0), (3.1741, 3.5204, 0), (4.1247, 4.4066, 0), (2.6464, 4.1943, 0), (3.5433, 2.7216, 0), (0.1854, 0.0654, 0), (1.5305, 4.2753, 0), (4.0067, 3.3959, 0), (1.9463, 1.8004, 0), (2.0763, 3.6149, 0), (0.7361, 4.1083, 0), (2.7718, 2.3948, 0), (1.3885, 1.1458, 0), (1.2609, 3.4524, 0), (4.3981, 1.7565, 0), (3.4645, 1.8787, 0), (0.9346, 0.4215, 0))" dotsize="0.5669" />
+    </symbol>
+    <!-- 213 Otevřený písčitý povrch -->
     <symbol id="sym213" type="area">
-        <style facecolor="#f7f2c2" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="1.9847" dotsize="0.45364" dotcolor="#000000" />
+        <style facecolor="#f7f2c2" edgecolor="none" linewidth="0" dotcolor="#000000" dotsize="0.4535" dotdistance="1.2756" dotangle="45" />
     </symbol>
+    <!-- 214 Holá skála -->
     <symbol id="sym214" type="area">
-        <style facecolor="#aba9a9" edgecolor="none" linewidth="0" linestyle="solid" />
+        <style facecolor="#aba9a9" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 215 Příkop: dvě linky 0,1 mm -->
     <symbol id="sym215a" type="line">
-        <style color="#000000" linewidth="0.8505" linestyle="solid" />
+        <style color="#000000" linewidth="0.8504" linestyle="solid" capstyle="butt" />
     </symbol>
+    <!-- 215 Příkop: mezera 0,1 mm -->
     <symbol id="sym215b" type="line">
-        <style color="#ffff" linewidth="0.2835" linestyle="solid" />
+        <style color="#ffffff" linewidth="0.2835" linestyle="solid" capstyle="butt" />
     </symbol>
+    <!-- 301 Nepřekonatelná vodní plocha -->
     <symbol id="sym301" type="area">
-        <style facecolor="#21d1ff" edgecolor="#000000" linewidth="0.3402" />
+        <style facecolor="#21d1ff" edgecolor="#000000" linewidth="0.5102" />
     </symbol>
+    <!-- 302 Mělká vodní plocha -->
     <symbol id="sym302" type="area">
         <style facecolor="#90e8ff" edgecolor="#21d1ff" linewidth="0.2835" />
     </symbol>
+    <!-- 303 Jáma s vodou -->
+    <symbol id="sym303" type="point">
+        <path d="M -5.25 -4.53 L -2.3029 -4.53 L 0 0.7338 L 2.3029 -4.53 L 5.25 -4.53 L 0 7.47 Z" />
+        <style facecolor="#21d1ff" edgecolor="none" linewidth="0" />
+    </symbol>
+    <!-- 304 Překonatelný vodní tok -->
     <symbol id="sym304" type="line">
-        <style color="#21d1ff" linewidth="0.855" />
+        <style color="#21d1ff" linewidth="0.8504" linestyle="solid" capstyle="butt" />
     </symbol>
+    <!-- 305 Malý vodní tok -->
     <symbol id="sym305" type="line">
-        <style color="#21d1ff" linewidth="0.5103" />
+        <style color="#21d1ff" linewidth="0.5102" linestyle="solid" capstyle="butt" />
     </symbol>
+    <!-- 306 Občasný vodní tok -->
     <symbol id="sym306" type="line">
-        <style color="#21d1ff" linewidth="0.5103" linestyle="(0, (3.54375, 0.70875))" />
+        <style color="#21d1ff" linewidth="0.5102" linestyle="(0, (3.5433, 0.7087))" capstyle="butt" />
     </symbol>
+    <!-- 307 Nepřekonatelná bažina -->
     <symbol id="sym307" type="area">
-        <style facecolor="none" edgecolor="#000000" linewidth="0.3402" linestyle="solid" hatchcolor="#21d1ff" hatchdistance="1.4175" hatchwidth="0.70875" hatchstyle="solid" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.5102" hatchcolor="#21d1ff" hatchwidth="0.7087" hatchdistance="1.4173" hatchstyle="solid" hatchangle="0" />
     </symbol>
+    <!-- 308 Bažina -->
     <symbol id="sym308" type="area">
-        <style facecolor="none" edgecolor="#21d1ff" linewidth="0" linestyle="solid" hatchcolor="#21d1ff" hatchdistance="0.567" hatchwidth="0.2835" hatchstyle="solid" />
+        <style facecolor="none" edgecolor="none" linewidth="0" hatchcolor="#21d1ff" hatchwidth="0.2835" hatchdistance="0.8504" hatchstyle="solid" hatchangle="0" />
     </symbol>
+    <!-- 309 Úzká bažina -->
     <symbol id="sym309" type="line">
-        <style color="#21d1ff" linewidth="0.71" linestyle="(0, (0.00667, 1.27575))" solid_capstyle="round" />
+        <style color="#21d1ff" linewidth="0.7087" linestyle="(0, (0.001, 1.2756))" capstyle="round" />
     </symbol>
+    <!-- 310 Nezřetelná bažina -->
+    <symbol id="sym310" type="area">
+        <style facecolor="none" edgecolor="none" linewidth="0" hatchcolor="#21d1ff" hatchwidth="0.2835" hatchdistance="0.8504" hatchstyle="(0, (2.5512, 0.7087))" hatchangle="0" hatchstagger="1" />
+    </symbol>
+    <!-- 311 Studna, fontána, nádrž -->
     <symbol id="sym311" type="point">
-        <path d="M -4 -4 L 4 -4 L 4 4 L -4 4 Z" />
-        <style facecolor="none" edgecolor="#21d1ff" linewidth="0.51" />
+        <path d="M -4.65 -4.65 L 4.65 -4.65 L 4.65 4.65 L -4.65 4.65 Z" />
+        <style facecolor="none" edgecolor="#21d1ff" linewidth="0.5102" />
     </symbol>
+    <!-- 312 Pramen -->
     <symbol id="sym312" type="point">
-        <path d="M -4.5 0 A 4.5 4.5 0 0 0 4.5 0" />
-        <style facecolor="none" edgecolor="#21d1ff" linewidth="0.51" />
+        <path d="M -5.4 -3.5094 A 5.4 5.4 0 0 0 5.4 -3.5094" />
+        <style facecolor="none" edgecolor="#21d1ff" linewidth="0.5102" />
     </symbol>
+    <!-- 313 Výrazný vodní objekt -->
     <symbol id="sym313" type="point">
-        <path d="M -4.5 -4.5 L 0 0 M 4.5 -4.5 L 0 0 M -4.5 3.833 L 0 0 M 4.5 3.833 L 0 0 M 4.5 4.5 L 0 0" />
-        <style facecolor="none" edgecolor="#21d1ff" linewidth="0.51" />
+        <path d="M 0 0 L 0 -6.75 M 0 0 L 6.4196 -2.0859 M 0 0 L 3.9676 5.4609 M 0 0 L -3.9676 5.4609 M 0 0 L -6.4196 -2.0859" />
+        <style facecolor="none" edgecolor="#21d1ff" linewidth="0.4535" />
     </symbol>
+    <!-- 401 Otevřený prostor -->
     <symbol id="sym401" type="area">
         <style facecolor="#ffba35" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 402 Otevřený prostor s roztroušenými stromy -->
     <symbol id="sym402" type="area">
-        <style facecolor="#ffba35" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="1.9845" dotsize="6.66667" dotcolor="#ffffff" />
+        <style facecolor="#ffba35" edgecolor="none" linewidth="0" dotcolor="#ffffff" dotsize="1.1339" dotdistance="1.9843" dotangle="45" />
     </symbol>
+    <!-- 403 Divoký otevřený prostor -->
     <symbol id="sym403" type="area">
         <style facecolor="#f7f2c2" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 404 Divoký otevřený prostor se stromy -->
     <symbol id="sym404" type="area">
-        <style facecolor="#f7f2c2" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="1.9845" dotsize="4" dotcolor="#ffffff" />
+        <style facecolor="#f7f2c2" edgecolor="none" linewidth="0" dotcolor="#ffffff" dotsize="1.4173" dotdistance="2.2677" dotangle="45" />
     </symbol>
+    <!-- 405 Les -->
     <symbol id="sym405" type="area">
-        <style facecolor="#ffff" edgecolor="none" linewidth="0" />
+        <style facecolor="#ffffff" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 406 Pomalý běh -->
     <symbol id="sym406" type="area">
         <style facecolor="#c2ffba" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 407 Pomalý běh, dobrá viditelnost -->
+    <symbol id="sym407" type="area">
+        <style facecolor="none" edgecolor="none" linewidth="0" hatchcolor="#3dff17" hatchwidth="0.3402" hatchdistance="2.3811" hatchstyle="solid" hatchangle="90" />
+    </symbol>
+    <!-- 408 Chůze -->
     <symbol id="sym408" type="area">
         <style facecolor="#8aff73" edgecolor="none" linewidth="0" />
     </symbol>
+    <!-- 408 Živý plot, alej (nejmenší šířka) -->
+    <symbol id="sym408l" type="line">
+        <style color="#0e990e" linewidth="0.8504" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 409 Chůze, dobrá viditelnost -->
+    <symbol id="sym409" type="area">
+        <style facecolor="none" edgecolor="none" linewidth="0" hatchcolor="#3dff17" hatchwidth="0.3969" hatchdistance="1.1906" hatchstyle="solid" hatchangle="90" />
+    </symbol>
+    <!-- 410 Prodírání -->
     <symbol id="sym410" type="area">
         <style facecolor="#3dff17" edgecolor="none" linewidth="0" />
     </symbol>
-    <symbol id="sym408l" type="line">
-        <style color="#0e990e" linewidth="0.8505" />
-    </symbol>
-    <symbol id="sym412a" type="area">
-        <style facecolor="#ffba35" linestyle="solid" dotdistance="2.2682" dotsize="0.567" dotcolor="#000000" />
-    </symbol>
-    <symbol id="sym412b" type="area">
-        <style facecolor="none" edgecolor="#000000" linewidth="0.3671" linestyle="solid" />
-    </symbol>
-    <symbol id="sym413" type="area">
-        <style facecolor="#ffba35" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="2.2682" dotsize="4" dotcolor="#8aff73" />
-    </symbol>
-    <symbol id="sym414" type="area">
-        <style facecolor="#ffba35" edgecolor="none" linewidth="0" linestyle="solid" hatchcolor="#0e990e" hatchdistance="2.41" hatchwidth="0.5671" hatchstyle="(0, (3.6859, 1.7012))" />
-    </symbol>
-    <symbol id="sym416p" type="area">
-        <style facecolor="none" edgecolor="#0e990e" linewidth="0.3969" linestyle="(0, (0.8505, 0.567))" />
-    </symbol>
-    <symbol id="sym416l" type="line">
-        <style color="#0e990e" linewidth="0.3969" linestyle="(0, (0.8505, 0.567))" />
-    </symbol>
-    <symbol id="sym417a" type="point">
-        <path d="M 5 0 A 5 5 0 0 5 -5 0 A 5 5 0 0 5 5 0 Z" />
-        <style facecolor="#ffff" edgecolor="#ffff" />
-    </symbol>
-    <symbol id="sym417b" type="point">
-        <path d="M 4.5 0 A 4.5 4.5 0 0 4.5 -4.5 0 A 4.5 4.5 0 0 4.5 4.5 0 Z" />
-        <style facecolor="none" edgecolor="#0e990e" linewidth="0.34" />
-    </symbol>
-    <symbol id="sym418a" type="point">
-        <path d="M 3 0 A 3 3 0 0 3 -3 0 A 3 3 0 0 3 3 0 Z" />
-        <style facecolor="#0e990e" edgecolor="none" />
-    </symbol>
-    <symbol id="sym418b" type="point">
-        <path d="M 2 0 A 2 2 0 0 2 -2 0 A 2 2 0 0 2 2 0 Z" />
-        <style facecolor="#ffff" edgecolor="none" />
-    </symbol>
-    <symbol id="sym419" type="point">
-        <path d="M -3.533 -3.533 L 3.533 3.533 M -3.533 3.533 L 3.533 -3.533" />
-        <style facecolor="none" edgecolor="#0e990e" linewidth="0.34" />
-    </symbol>
-    <symbol id="sym501" type="area">
-        <style facecolor="#e8ae80" edgecolor="#000000" linewidth="0.2835" />
-    </symbol>
-    <symbol id="sym502Da" type="line">
-        <style color="#000000" linewidth="2.8919" linestyle="solid" />
-    </symbol>
-    <symbol id="sym502Db" type="line">
-        <style color="#e8ae80" linewidth="2.0981" linestyle="solid" />
-    </symbol>
-    <symbol id="sym502Dc" type="line">
-        <style color="#000000" linewidth="0.3969" linestyle="solid" />
-    </symbol>
-    <symbol id="sym502DBa" type="line">
-        <style color="#000000" linewidth="4.22523" linestyle="solid" />
-    </symbol>
-    <symbol id="sym502DBb" type="line">
-        <style color="#ffffff" linewidth="3.8919" linestyle="solid" />
-    </symbol>
-    <symbol id="sym502a" type="line">
-        <style color="#000000" linewidth="1.4175" linestyle="solid" />
-    </symbol>
-    <symbol id="sym502b" type="line">
-        <style color="#e8ae80" linewidth="0.8505" linestyle="solid" />
-    </symbol>
-    <symbol id="sym502Ba" type="line">
-        <style color="#000000" linewidth="3.6444" linestyle="solid" />
-    </symbol>
-    <symbol id="sym502Bb" type="line">
-        <style color="#ffffff" linewidth="2.6444" linestyle="solid" />
-    </symbol>
-    <symbol id="sym503" type="line">
-        <style color="#000000" linewidth="0.99225" linestyle="solid" />
-    </symbol>
-    <symbol id="sym503Ba" type="line">
-        <style color="#000000" linewidth="2.9923" linestyle="solid" />
-    </symbol>
-    <symbol id="sym503Bb" type="line">
-        <style color="#ffffff" linewidth="1.9923" linestyle="solid" />
-    </symbol>
-    <symbol id="sym504" type="line">
-        <style color="#000000" linewidth="0.99225" linestyle="(0, (8.505, 0.70875))" />
-    </symbol>
-    <symbol id="sym505" type="line">
-        <style color="#000000" linewidth="0.70875" linestyle="(0, (5.67, 0.70875))" />
-    </symbol>
-    <symbol id="sym506" type="line">
-        <style color="#000000" linewidth="0.5103" linestyle="(0, (2.835, 0.70875))" />
-    </symbol>
-    <symbol id="sym507" type="line">
-        <style color="#000000" linewidth="0.5103" linestyle="(0, (2.835, 0.7088, 2.835, 2.268))" />
-    </symbol>
-    <symbol id="sym508" type="line">
-        <style color="#000000" linewidth="0.3339" linestyle="(0, (8.505, 0.7088))" />
-    </symbol>
-    <symbol id="sym509a" type="line">
-        <style color="#000000" linewidth="1.55925" linestyle="solid" /> 
-    </symbol>
-    <symbol id="sym509b" type="line">
-        <style color="#ffffff" linewidth="0.99225" linestyle="(0, (2.8353, 4.2529))" />
-    </symbol>
-    <symbol id="sym509Ba" type="line">
-        <style color="#000000" linewidth="3.0207" linestyle="solid" />
-    </symbol>
-    <symbol id="sym509Bb" type="line">
-        <style color="#ffffff" linewidth="2.0207" linestyle="solid" />
-    </symbol>
-    <symbol id="sym510" type="line">
-        <style color="#000000" linewidth="0.3969" linestyle="solid" />
-    </symbol>
-    <symbol id="sym511P" type="point">
-        <path d="M -2 -2 L 2 -2 L 2 2 L -2 2 Z" />
-        <style facecolor="#000000" edgecolor="none" linewidth="0" />
-    </symbol>
-    <symbol id="sym513-1a" type="line">
-        <style color="#000000" linewidth="0.3969" linestyle="solid" />
-    </symbol>
-    <symbol id="sym513-1b" type="line">
-        <style color="#000000" linewidth="1.134" linestyle="(0, (0.00667, 5.67))" solid_capstyle="round" />
-    </symbol>
-    <symbol id="sym515a" type="line">
-        <style color="#000000" linewidth="0.70785" linestyle="solid" />
-    </symbol>
-    <symbol id="sym515b" type="line">
-        <style color="#000000" linewidth="1.701" linestyle="(0, (0.06667, 8.505, 0.00667, 2.28))" solid_capstyle="round" />
-    </symbol>
-    <symbol id="sym520" type="area">
-        <style facecolor="#9eba1d" edgecolor="#000000" linewidth="0.2103" />
-    </symbol>
-    <symbol id="sym521" type="area">
-        <style facecolor="#000000" edgecolor="#000000" linewidth="0" />
-    </symbol>
-    <symbol id="sym522" type="area">
-        <style facecolor="#cccccc" edgecolor="#000000" linewidth="0.2835" />
-    </symbol>
-    <symbol id="sym523" type="point">
-        <path d="M -4 -0.8 L -4 -2.666 L -0.8 -2.666 M 0.8 -2.666 L 4 -2.666 L 4 -0.8 M 4 0.8 L 4 2.666 L 0.8 2.666 M -0.8 2.666 L -4 2.666 L -4 0.8" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.33333" />
-    </symbol>
-    <symbol id="sym524a" type="point">
-        <path d="M 0 -7 L 0 7 M -7 0 L 7 0" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.3024" />
-    </symbol>
-    <symbol id="sym524b" type="point">
-        <path d="M 4 0 A 4 4 0 0 4 -4 0 A 4 4 0 0 4 4 0 Z" />
-        <style facecolor="#000000" edgecolor="none" linewidth="0" />
-    </symbol>
-    <symbol id="sym525" type="point">
-        <path d="M -7.5 -7.5 L 7.5 -7.5 M 0 -7.5 L 0 7.5" />    
-        <style facecolor="none" edgecolor="#000000" linewidth="0.4536" />
-    </symbol>
-    <symbol id="sym526a" type="point">
-        <path d="M 5 0 A 5 5 0 0 5 -5 0 A 5 5 0 0 5 5 0 Z" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.4536" />
-    </symbol>
-    <symbol id="sym526b" type="point">
-        <path d="M 0.666 0 A 0.666 0.666 0 0 1 -0.666 0 A 0.666 0.666 0 0 1 0.666 0 Z" />
-        <style facecolor="#000000" edgecolor="none" linewidth="0" />
-    </symbol>
-    <symbol id="sym530" type="point">
-        <path d="M 5 0 A 5 5 0 0 5 -5 0 A 5 5 0 0 5 5 0 Z" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.23573" />
-    </symbol>
-    <symbol id="sym531" type="point">
-        <path d="M -5 -5 L 5 5 M -5 5 L 5 -5" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.51" />
-    </symbol>
-    <symbol id="sym532a" type="line">
-        <style color="#000000" linewidth="1.14" linestyle="solid" />
-    </symbol>
-    <symbol id="sym532b" type="line">
-        <style color="#e8ae80" linewidth="0.70875" linestyle="solid" />
-    </symbol>
-    <symbol id="sym532c" type="line">
-        <style color="#000000" linewidth="1.1" linestyle="(0, (0.15017, 0.234))" />
-    </symbol>
-    <symbol id="sym601" type="line">
-        <style color="#21d1ff" linewidth="0.3402" linestyle="solid" />
-    </symbol>
-<symbol id="sym106" type="line">
-        <style color="#d15c00" linewidth="0.5103" linestyle="(0, (8.505, 1.4175))" />
-    </symbol>
-
-    
-    <symbol id="sym110" type="point">
-        <path d="M 0 -6 C 1.65 -6 3 -3.315 3 0 C 3 3.315 1.65 6 0 6 C -1.65 6 -3 3.315 -3 0 C -3 -3.315 -1.65 -6 0 -6 Z" />
-        <style facecolor="#d15c00" edgecolor="none" linewidth="0" />
-    </symbol>
-
-    
-    <symbol id="sym113" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="5.0" dotsize="0.68046" dotcolor="#d15c00" />
-    </symbol>
-
-    
-    <symbol id="sym114" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="3.0" dotsize="0.68046" dotcolor="#d15c00" />
-    </symbol>
-
-    
-    <symbol id="sym115" type="point">
-        <path d="M -4.41 2.55 L 4.41 2.55 L 0 -5.1 Z" />
-        <style facecolor="none" edgecolor="#d15c00" linewidth="0.51" />
-    </symbol>
-
-    
-    
-    
-
-    
-    <symbol id="sym208" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="5.95" dotsize="0.68046" dotcolor="#000000" />
-    </symbol>
-
-    
-    <symbol id="sym211" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="1.701" dotsize="0.68046" dotcolor="#000000" />
-    </symbol>
-
-    
-    <symbol id="sym212" type="area">
-        <style facecolor="#000000" edgecolor="none" linewidth="0" linestyle="solid" dotdistance="1.063" dotsize="0.68046" dotcolor="#000000" />
-    </symbol>
-
-    
-    <symbol id="sym303" type="point">
-        <path d="M 4.5 0 A 4.5 4.5 0 0 4.5 -4.5 0 A 4.5 4.5 0 0 4.5 4.5 0 Z" />
-        <style facecolor="#21d1ff" edgecolor="#21d1ff" linewidth="0" />
-    </symbol>
-
-    
-    <symbol id="sym310" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" hatchcolor="#21d1ff" hatchdistance="1.7010" hatchwidth="0.42525" hatchstyle="(0, (6.0, 3.0))" />
-    </symbol>
-
-    
-    <symbol id="sym407" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" hatchcolor="#3dff17" hatchdistance="2.52" hatchwidth="0.36" hatchstyle="solid" hatchangle="90" />
-    </symbol>
-
-    
-    <symbol id="sym409" type="area">
-        <style facecolor="none" edgecolor="none" linewidth="0" linestyle="solid" hatchcolor="#3dff17" hatchdistance="1.26" hatchwidth="0.42" hatchstyle="solid" hatchangle="90" />
-    </symbol>
-
-    
+    <!-- 411 Neprůchodná vegetace -->
     <symbol id="sym411" type="area">
         <style facecolor="#3dff17" edgecolor="#000000" linewidth="0.3402" />
     </symbol>
-
-    
+    <!-- 412 Orná půda -->
+    <symbol id="sym412a" type="area">
+        <style facecolor="#ffba35" edgecolor="none" linewidth="0" dotcolor="#000000" dotsize="0.5669" dotdistance="2.2677" dotangle="0" />
+    </symbol>
+    <!-- 412 Orná půda: hranice (415) -->
+    <symbol id="sym412b" type="area">
+        <style facecolor="none" edgecolor="#000000" linewidth="0.2835" />
+    </symbol>
+    <!-- 413 Sad -->
+    <symbol id="sym413" type="area">
+        <style facecolor="#ffba35" edgecolor="none" linewidth="0" dotcolor="#8aff73" dotsize="1.2756" dotdistance="2.2677" dotangle="0" />
+    </symbol>
+    <!-- 414 Vinice -->
+    <symbol id="sym414" type="area">
+        <style facecolor="#ffba35" edgecolor="none" linewidth="0" hatchcolor="#0e990e" hatchwidth="0.5669" hatchdistance="2.4094" hatchstyle="(0, (3.685, 1.7008))" hatchangle="90" hatchstagger="1" />
+    </symbol>
+    <!-- 415 Zřetelná hranice kultivace -->
     <symbol id="sym415" type="line">
-        <style color="#000000" linewidth="0.3969" linestyle="(0, (4.2525, 1.063125))" />
+        <style color="#000000" linewidth="0.2835" linestyle="solid" capstyle="butt" />
     </symbol>
-
-    
+    <!-- 415 Zřetelná hranice kultivace (vlastní vrstva) -->
+    <symbol id="sym216l" type="line">
+        <style color="#000000" linewidth="0.2835" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 416 Zřetelná hranice vegetace (obvod plochy) -->
+    <symbol id="sym416p" type="area">
+        <style facecolor="none" edgecolor="#0e990e" linewidth="0.3969" linestyle="(0, (0.8504, 0.5669))" />
+    </symbol>
+    <!-- 416 Zřetelná hranice vegetace -->
+    <symbol id="sym416l" type="line">
+        <style color="#0e990e" linewidth="0.3969" linestyle="(0, (0.8504, 0.5669))" capstyle="butt" />
+    </symbol>
+    <!-- 417 Výrazný strom: bílá maska -->
+    <symbol id="sym417a" type="point">
+        <path d="M 8.25 0 A 8.25 8.25 0 0 1 -8.25 0 A 8.25 8.25 0 0 1 8.25 0 Z" />
+        <style facecolor="#ffffff" edgecolor="none" linewidth="0" />
+    </symbol>
+    <!-- 417 Výrazný strom -->
+    <symbol id="sym417b" type="point">
+        <path d="M 5.4 0 A 5.4 5.4 0 0 1 -5.4 0 A 5.4 5.4 0 0 1 5.4 0 Z" />
+        <style facecolor="none" edgecolor="#0e990e" linewidth="0.5102" />
+    </symbol>
+    <!-- 418 Výrazný keř -->
+    <symbol id="sym418a" type="point">
+        <path d="M 4.5 0 A 4.5 4.5 0 0 1 -4.5 0 A 4.5 4.5 0 0 1 4.5 0 Z" />
+        <style facecolor="#0e990e" edgecolor="none" linewidth="0" />
+    </symbol>
+    <!-- 418 Výrazný keř: střed -->
+    <symbol id="sym418b" type="point">
+        <path d="M 1.5 0 A 1.5 1.5 0 0 1 -1.5 0 A 1.5 1.5 0 0 1 1.5 0 Z" />
+        <style facecolor="#ffffff" edgecolor="none" linewidth="0" />
+    </symbol>
+    <!-- 419 Výrazný vegetační objekt: bílá maska -->
+    <symbol id="sym419mask" type="point">
+        <path d="M -7.7046 -7.7046 L 7.7046 7.7046 M -7.7046 7.7046 L 7.7046 -7.7046" />
+        <style facecolor="none" edgecolor="#ffffff" linewidth="1.0205" />
+    </symbol>
+    <!-- 419 Výrazný vegetační objekt -->
+    <symbol id="sym419" type="point">
+        <path d="M -5.7954 -5.7954 L 5.7954 5.7954 M -5.7954 5.7954 L 5.7954 -5.7954" />
+        <style facecolor="none" edgecolor="#0e990e" linewidth="0.5102" />
+    </symbol>
+    <!-- 501 Zpevněná plocha -->
+    <symbol id="sym501" type="area">
+        <style facecolor="#e8ae80" edgecolor="#000000" linewidth="0.2835" />
+    </symbol>
+    <!-- 501 Chodník z OSM jako čára (mimo normu) -->
+    <symbol id="sym501l" type="line">
+        <style color="#e8ae80" linewidth="0.9449" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 502 Dálnice: černé okraje -->
+    <symbol id="sym502Da" type="line">
+        <style color="#000000" linewidth="3.0047" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 502 Dálnice: výplň -->
+    <symbol id="sym502Db" type="line">
+        <style color="#e8ae80" linewidth="2.211" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 502 Dálnice: středová čára -->
+    <symbol id="sym502Dc" type="line">
+        <style color="#000000" linewidth="0.3969" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 502 Dálnice, most: hrany -->
+    <symbol id="sym502DBa" type="line">
+        <style color="#000000" linewidth="5.0457" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 502 Dálnice, most: bílá mezera -->
+    <symbol id="sym502DBb" type="line">
+        <style color="#ffffff" linewidth="4.0252" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 502 Široká silnice: černé okraje -->
+    <symbol id="sym502a" type="line">
+        <style color="#000000" linewidth="1.6441" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 502 Široká silnice: výplň -->
+    <symbol id="sym502b" type="line">
+        <style color="#e8ae80" linewidth="0.8504" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 502 Široká silnice, most: hrany -->
+    <symbol id="sym502Ba" type="line">
+        <style color="#000000" linewidth="3.685" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 502 Široká silnice, most: bílá mezera -->
+    <symbol id="sym502Bb" type="line">
+        <style color="#ffffff" linewidth="2.6646" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 503 Silnice -->
+    <symbol id="sym503" type="line">
+        <style color="#000000" linewidth="0.9921" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 503 Silnice, most: hrany -->
+    <symbol id="sym503Ba" type="line">
+        <style color="#000000" linewidth="3.0331" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 503 Silnice, most: bílá mezera -->
+    <symbol id="sym503Bb" type="line">
+        <style color="#ffffff" linewidth="2.0126" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 504 Vozová cesta -->
+    <symbol id="sym504" type="line">
+        <style color="#000000" linewidth="0.9921" linestyle="(0, (8.5039, 0.7087))" capstyle="butt" />
+    </symbol>
+    <!-- 505 Pěší cesta -->
+    <symbol id="sym505" type="line">
+        <style color="#000000" linewidth="0.7087" linestyle="(0, (5.6693, 0.7087))" capstyle="butt" />
+    </symbol>
+    <!-- 506 Pěšina -->
+    <symbol id="sym506" type="line">
+        <style color="#000000" linewidth="0.5102" linestyle="(0, (2.8346, 0.7087))" capstyle="butt" />
+    </symbol>
+    <!-- 507 Nezřetelná pěšina -->
+    <symbol id="sym507" type="line">
+        <style color="#000000" linewidth="0.5102" linestyle="(0, (2.8346, 0.7087, 2.8346, 2.2677))" capstyle="butt" />
+    </symbol>
+    <!-- 508 Průsek -->
+    <symbol id="sym508" type="line">
+        <style color="#000000" linewidth="0.3969" linestyle="(0, (5.6693, 0.7087))" capstyle="butt" />
+    </symbol>
+    <!-- 509 Železnice: černý podklad -->
+    <symbol id="sym509a" type="line">
+        <style color="#000000" linewidth="1.2756" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 509 Železnice: bílé čárky -->
+    <symbol id="sym509b" type="line">
+        <style color="#ffffff" linewidth="0.7087" linestyle="(0, (2.8346, 4.252))" capstyle="butt" />
+    </symbol>
+    <!-- 509 Železnice, most: hrany -->
+    <symbol id="sym509Ba" type="line">
+        <style color="#000000" linewidth="3.3165" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 509 Železnice, most: bílá mezera -->
+    <symbol id="sym509Bb" type="line">
+        <style color="#ffffff" linewidth="2.2961" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 510 Vedení, lanovka -->
+    <symbol id="sym510" type="line">
+        <style color="#000000" linewidth="0.3969" linestyle="solid" capstyle="butt" />
+        <style_ticks linewidth="0.3969" color="#000000" segments="((0, -5.55, 0, 5.55),)" at="vertices" />
+    </symbol>
+    <!-- 511 Stožár vysokého napětí -->
+    <symbol id="sym511P" type="point">
+        <path d="M -4.5 -4.5 L 4.5 -4.5 L 4.5 4.5 L -4.5 4.5 Z" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.5669" />
+    </symbol>
+    <!-- 512 Most, tunel -->
     <symbol id="sym512" type="line">
-        <style color="#000000" linewidth="0.99225" linestyle="solid" />
+        <style color="#000000" linewidth="0.5102" linestyle="solid" capstyle="butt" />
     </symbol>
-
-    
+    <!-- 513 Zeď: čára -->
+    <symbol id="sym513-1a" type="line">
+        <style color="#000000" linewidth="0.3969" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 513 Zeď: tečky -->
+    <symbol id="sym513-1b" type="line">
+        <style color="#000000" linewidth="0" linestyle="solid" capstyle="butt" />
+        <style_dots diameter="1.1339" color="#000000" spacing="30" start="15" />
+    </symbol>
+    <!-- 514 Zbořená zeď -->
     <symbol id="sym514" type="line">
-        <style color="#000000" linewidth="0.3969" linestyle="(0, (4.2525, 2.12625))" />
+        <style color="#000000" linewidth="0.3969" linestyle="(0, (4.6772, 0.9921))" capstyle="butt" />
+        <style_dots diameter="1.1339" color="#000000" spacing="30" start="12.375" />
     </symbol>
-
-    
+    <!-- 515 Nepřekonatelná zeď: čára -->
+    <symbol id="sym515a" type="line">
+        <style color="#000000" linewidth="0.7087" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 515 Nepřekonatelná zeď: dvojice teček -->
+    <symbol id="sym515b" type="line">
+        <style color="#000000" linewidth="0" linestyle="solid" capstyle="butt" />
+        <style_dots diameter="1.7008" color="#000000" spacing="45" start="22.5" offsets="(-6, 6)" />
+    </symbol>
+    <!-- 516 Plot -->
     <symbol id="sym516" type="line">
-        <style color="#000000" linewidth="0.2835" linestyle="solid" />
-        <style_ticks length="2" spacing="2.835" linewidth="0.2835" color="#000000" angle="45" />
+        <style color="#000000" linewidth="0.3969" linestyle="solid" capstyle="butt" />
+        <style_ticks linewidth="0.3969" color="#000000" segments="((0, 0, 3.6062, 6.2462),)" spacing="30" start="15" />
     </symbol>
-
-    
+    <!-- 517 Zbořený plot -->
     <symbol id="sym517" type="line">
-        <style color="#000000" linewidth="0.2835" linestyle="(0, (4.2525, 2.12625))" />
-        <style_ticks length="1.33333" spacing="4.2526" linewidth="0.2835" color="#000000" angle="45" />
+        <style color="#000000" linewidth="0.3969" linestyle="(0, (4.6772, 0.9921))" capstyle="butt" />
+        <style_ticks linewidth="0.3969" color="#000000" segments="((0, 0, 3.6062, 6.2462),)" spacing="30" start="12.375" />
     </symbol>
-
-    
+    <!-- 518 Nepřekonatelný plot -->
     <symbol id="sym518" type="line">
-        <style color="#000000" linewidth="2.66667" linestyle="solid" />
-        <style_ticks length="6.66667" spacing="4.16833" linewidth="0.533333" color="#000000" angle="45" />
+        <style color="#000000" linewidth="0.7087" linestyle="solid" capstyle="butt" />
+        <style_ticks linewidth="0.3969" color="#000000" segments="((-4.5, 0, -0.4175, 7.0712), (4.5, 0, 8.5825, 7.0712),)" spacing="37.5" start="18.75" />
     </symbol>
-
-    
+    <!-- 519 Průchod -->
     <symbol id="sym519" type="point">
-        <path d="M -2 -3 L -2 3 M 2 -3 L 2 3" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.3969" />
+        <path d="M -4.5 -7.5 L -4.5 7.5 M 4.5 -7.5 L 4.5 7.5" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.5102" />
     </symbol>
-
-    
-    <symbol id="sym527" type="point">
-        <path d="M -4 -4 L 4 -4 L 4 4 L -4 4 Z M -4 -4 L 4 4 M -4 4 L 4 -4" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.2835" />
+    <!-- 520 Zákaz vstupu -->
+    <symbol id="sym520" type="area">
+        <style facecolor="#9eba1d" edgecolor="#000000" linewidth="0.5102" />
     </symbol>
-
-    
-    <symbol id="sym528" type="line">
-        <style color="#000000" linewidth="0.3969" linestyle="solid" />
-    </symbol>
-
-    
-    <symbol id="sym529" type="line">
-        <style color="#000000" linewidth="0.70875" linestyle="solid" />
-    </symbol>
-
-    
-    <symbol id="sym602" type="point">
-        <path d="M 0 -6 L 0 6 M -6 0 L 6 0 M 3.5 0 A 3.5 3.5 0 0 3.5 -3.5 0 A 3.5 3.5 0 0 3.5 3.5 0 Z" />
-        <style facecolor="none" edgecolor="#000000" linewidth="0.2835" />
-    </symbol>
-
-    
-    <symbol id="sym603" type="point">
-        <path d="M 0.75 0 A 0.75 0.75 0 0 0.75 -0.75 0 A 0.75 0.75 0 0 0.75 0.75 0 Z" />
+    <!-- 521 Budova -->
+    <symbol id="sym521" type="area">
         <style facecolor="#000000" edgecolor="none" linewidth="0" />
     </symbol>
-
-    
-    
-    
-
-    
+    <!-- 522 Přístřešek -->
+    <symbol id="sym522" type="area">
+        <style facecolor="#cccccc" edgecolor="#000000" linewidth="0.2835" />
+    </symbol>
+    <!-- 523 Zřícenina (bod = nejmenší velikost, plocha = půdorys) -->
+    <symbol id="sym523" type="point">
+        <path d="M -4.8 -1.875 L -4.8 -4.8 L -1.875 -4.8 M 4.8 -1.875 L 4.8 -4.8 L 1.875 -4.8 M 4.8 1.875 L 4.8 4.8 L 1.875 4.8 M -4.8 1.875 L -4.8 4.8 L -1.875 4.8" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.4535" />
+        <style_area facecolor="none" edgecolor="#000000" linewidth="0.4535" linestyle="(0, (1.4173, 0.7087))" />
+    </symbol>
+    <!-- 524 Vysoká věž: kříž -->
+    <symbol id="sym524a" type="point">
+        <path d="M 0 -10.5 L 0 10.5 M -10.5 0 L 10.5 0" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.4535" />
+    </symbol>
+    <!-- 524 Vysoká věž: kruh -->
+    <symbol id="sym524b" type="point">
+        <path d="M 6 0 A 6 6 0 0 1 -6 0 A 6 6 0 0 1 6 0 Z" />
+        <style facecolor="#000000" edgecolor="none" linewidth="0" />
+    </symbol>
+    <!-- 525 Malá věž, posed -->
+    <symbol id="sym525" type="point">
+        <path d="M -7.5 -3.42 L 7.5 -3.42 M 0 -4.62 L 0 10.38" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.4535" />
+    </symbol>
+    <!-- 526 Mohyla, pomník: kruh -->
+    <symbol id="sym526a" type="point">
+        <path d="M 4.8 0 A 4.8 4.8 0 0 1 -4.8 0 A 4.8 4.8 0 0 1 4.8 0 Z" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.4535" />
+    </symbol>
+    <!-- 526 Mohyla, pomník: tečka -->
+    <symbol id="sym526b" type="point">
+        <path d="M 1.05 0 A 1.05 1.05 0 0 1 -1.05 0 A 1.05 1.05 0 0 1 1.05 0 Z" />
+        <style facecolor="#000000" edgecolor="none" linewidth="0" />
+    </symbol>
+    <!-- 527 Krmelec -->
+    <symbol id="sym527" type="point">
+        <path d="M -6.15 -0.3737 L 0 -3.9244 L 6.15 -0.3737 M 0 -3.9244 L 0 8.19" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.4535" />
+    </symbol>
+    <!-- 528 Výrazný liniový objekt -->
+    <symbol id="sym528" type="line">
+        <style color="#000000" linewidth="0.3969" linestyle="solid" capstyle="butt" />
+        <style_ticks linewidth="0.3969" color="#000000" segments="((0, 0, -5.3033, 5.3033), (0, 0, -5.3033, -5.3033),)" spacing="30" start="15" />
+    </symbol>
+    <!-- 529 Výrazný nepřekonatelný liniový objekt -->
+    <symbol id="sym529" type="line">
+        <style color="#000000" linewidth="0.7087" linestyle="solid" capstyle="butt" />
+        <style_ticks linewidth="0.3969" color="#000000" segments="((-4.5, 0, -10.62, 6.12), (-4.5, 0, -10.62, -6.12), (4.5, 0, -1.62, 6.12), (4.5, 0, -1.62, -6.12),)" spacing="30" start="15" />
+    </symbol>
+    <!-- 530 Výrazný umělý objekt – kroužek -->
+    <symbol id="sym530" type="point">
+        <path d="M 4.8 0 A 4.8 4.8 0 0 1 -4.8 0 A 4.8 4.8 0 0 1 4.8 0 Z" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.4535" />
+    </symbol>
+    <!-- 531 Výrazný umělý objekt – křížek -->
+    <symbol id="sym531" type="point">
+        <path d="M -5.1515 -5.1515 L 5.1515 5.1515 M -5.1515 5.1515 L 5.1515 -5.1515" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.4535" />
+    </symbol>
+    <!-- 532 Schody: okraje 0,1 mm -->
+    <symbol id="sym532a" type="line">
+        <style color="#000000" linewidth="1.7008" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 532 Schody: vnitřek 0,4 mm -->
+    <symbol id="sym532b" type="line">
+        <style color="#e8ae80" linewidth="1.1339" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 532 Schody: stupně 0,1 mm po 0,5 mm -->
+    <symbol id="sym532c" type="line">
+        <style color="#000000" linewidth="1.2472" linestyle="(0, (0.2835, 1.1339))" capstyle="butt" />
+    </symbol>
+    <!-- 601 Magnetický poledník (modrý) -->
+    <symbol id="sym601" type="line">
+        <style color="#21d1ff" linewidth="0.3402" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 602 Registrační křížek -->
+    <symbol id="sym602" type="point">
+        <path d="M 0 -30 L 0 30 M -30 0 L 30 0" />
+        <style facecolor="none" edgecolor="#000000" linewidth="0.2835" />
+    </symbol>
+    <!-- 603 Výšková kóta -->
+    <symbol id="sym603" type="point">
+        <path d="M 2.25 0 A 2.25 2.25 0 0 1 -2.25 0 A 2.25 2.25 0 0 1 2.25 0 Z" />
+        <style facecolor="#000000" edgecolor="none" linewidth="0" />
+    </symbol>
+    <!-- 701 Start -->
     <symbol id="sym701" type="point">
-        <path d="M 0 -7 L 6.062 3.5 L -6.062 3.5 Z" />
-        <style facecolor="none" edgecolor="#7d00be" linewidth="0.51" />
+        <path d="M 0 -51.9615 L 45 25.9808 L -45 25.9808 Z" />
+        <style facecolor="none" edgecolor="#7d00be" linewidth="0.9921" />
     </symbol>
-
-    
+    <!-- 702 Výdej map -->
     <symbol id="sym702" type="point">
-        <path d="M 0 -7 L 6.062 3.5 L -6.062 3.5 Z" />
-        <style facecolor="none" edgecolor="#7d00be" linewidth="0.51" />
-    </symbol>
-
-    
-    <symbol id="sym703" type="point">
-        <path d="M 6 0 A 6 6 0 0 6 -6 0 A 6 6 0 0 6 6 0 Z" />
-        <style facecolor="none" edgecolor="#7d00be" linewidth="0.51" />
-    </symbol>
-
-    
-    
-
-    
-    <symbol id="sym705" type="line">
-        <style color="#7d00be" linewidth="0.3402" linestyle="solid" />
-    </symbol>
-
-    
-    <symbol id="sym706a" type="point">
-        <path d="M 6 0 A 6 6 0 0 6 -6 0 A 6 6 0 0 6 6 0 Z" />
-        <style facecolor="none" edgecolor="#7d00be" linewidth="0.51" />
-    </symbol>
-    <symbol id="sym706b" type="point">
-        <path d="M 4.5 0 A 4.5 4.5 0 0 4.5 -4.5 0 A 4.5 4.5 0 0 4.5 4.5 0 Z" />
-        <style facecolor="none" edgecolor="#7d00be" linewidth="0.51" />
-    </symbol>
-
-    
-    <symbol id="sym707" type="line">
-        <style color="#7d00be" linewidth="0.3402" linestyle="(0, (4.2525, 1.063125))" />
-    </symbol>
-
-    
-    <symbol id="sym708" type="line">
-        <style color="#7d00be" linewidth="0.5103" linestyle="(0, (4.2525, 1.063125))" />
-    </symbol>
-
-    
-    <symbol id="sym709" type="area">
-        <style facecolor="none" edgecolor="#7d00be" linewidth="0.5103" linestyle="(0, (4.2525, 1.063125))" hatchcolor="#7d00be" hatchdistance="3.402" hatchwidth="0.42525" hatchstyle="solid" />
-    </symbol>
-
-    
-    <symbol id="sym710" type="point">
-        <path d="M -3 -3 L 3 3 M -3 3 L 3 -3" />
-        <style facecolor="none" edgecolor="#7d00be" linewidth="0.51" />
-    </symbol>
-
-    
-    <symbol id="sym711" type="line">
-        <style color="#7d00be" linewidth="0.5103" linestyle="solid" />
-    </symbol>
-
-    
-    <symbol id="sym712" type="point">
-        <path d="M -1.5 -5 L 1.5 -5 L 1.5 -1.5 L 5 -1.5 L 5 1.5 L 1.5 1.5 L 1.5 5 L -1.5 5 L -1.5 1.5 L -5 1.5 L -5 -1.5 L -1.5 -1.5 Z" />
+        <path d="M -4.5 -18.75 L 4.5 -18.75 L 4.5 18.75 L -4.5 18.75 Z" />
         <style facecolor="#7d00be" edgecolor="none" linewidth="0" />
     </symbol>
-
-    
-    <symbol id="sym713" type="point">
-        <path d="M -5 -5 L 5 -5 L 5 5 L -5 5 Z" />
-        <style facecolor="none" edgecolor="#7d00be" linewidth="0.51" />
+    <!-- 703 Kontrola -->
+    <symbol id="sym703" type="point">
+        <path d="M 37.5 0 A 37.5 37.5 0 0 1 -37.5 0 A 37.5 37.5 0 0 1 37.5 0 Z" />
+        <style facecolor="none" edgecolor="#7d00be" linewidth="0.9921" />
     </symbol>
-
+    <!-- 705 Spojnice -->
+    <symbol id="sym705" type="line">
+        <style color="#7d00be" linewidth="0.9921" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 706 Cíl: vnější kruh -->
+    <symbol id="sym706a" type="point">
+        <path d="M 45 0 A 45 45 0 0 1 -45 0 A 45 45 0 0 1 45 0 Z" />
+        <style facecolor="none" edgecolor="#7d00be" linewidth="0.9921" />
+    </symbol>
+    <!-- 706 Cíl: vnitřní kruh -->
+    <symbol id="sym706b" type="point">
+        <path d="M 30 0 A 30 30 0 0 1 -30 0 A 30 30 0 0 1 30 0 Z" />
+        <style facecolor="none" edgecolor="#7d00be" linewidth="0.9921" />
+    </symbol>
+    <!-- 707 Značený úsek -->
+    <symbol id="sym707" type="line">
+        <style color="#7d00be" linewidth="0.9921" linestyle="(0, (5.6693, 1.4173))" capstyle="butt" />
+    </symbol>
+    <!-- 708 Nepřekročitelná hranice -->
+    <symbol id="sym708" type="line">
+        <style color="#7d00be" linewidth="1.9843" linestyle="solid" capstyle="butt" />
+    </symbol>
+    <!-- 709 Zakázaná oblast -->
+    <symbol id="sym709" type="area">
+        <style facecolor="none" edgecolor="#7d00be" linewidth="0.7087" linestyle="(0, (8.5039, 1.4173))" hatchcolor="#7d00be" hatchwidth="0.5669" hatchdistance="3.4016" hatchstyle="solid" hatchangle="45" hatchcross="1" />
+    </symbol>
+    <!-- 710 Přechod -->
+    <symbol id="sym710" type="point">
+        <path d="M -22.5 13.5 C -7.5 5 7.5 5 22.5 13.5 M -22.5 -13.5 C -7.5 -5 7.5 -5 22.5 -13.5" />
+        <style facecolor="none" edgecolor="#7d00be" linewidth="0.9921" />
+    </symbol>
+    <!-- 711 Zakázaná cesta: křížky -->
+    <symbol id="sym711" type="line">
+        <style color="#7d00be" linewidth="0" linestyle="solid" capstyle="butt" />
+        <style_ticks linewidth="0.9921" color="#7d00be" segments="((-20.6438, -20.6438, 20.6438, 20.6438), (-20.6438, 20.6438, 20.6438, -20.6438),)" spacing="75" start="37.5" />
+    </symbol>
+    <!-- 712 První pomoc -->
+    <symbol id="sym712" type="point">
+        <path d="M -10 -30 L 10 -30 L 10 -10 L 30 -10 L 30 10 L 10 10 L 10 30 L -10 30 L -10 10 L -30 10 L -30 -10 L -10 -10 Z" />
+        <style facecolor="#7d00be" edgecolor="none" linewidth="0" />
+    </symbol>
+    <!-- 713 Občerstvení -->
+    <symbol id="sym713" type="point">
+        <path d="M -23.25 -23.25 L 23.25 -23.25 L 13.95 23.25 L -13.95 23.25 Z" />
+        <style facecolor="none" edgecolor="#7d00be" linewidth="1.1339" />
+    </symbol>
 </root>

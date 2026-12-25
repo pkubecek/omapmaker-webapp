@@ -17,13 +17,17 @@ services:
     environment:
       OMAPMAKER_JOBS_DIR: /data/jobs
       MAX_CONCURRENT_JOBS: "2"
-      # Stažené dlaždice ČÚZK a ATOM feedy se ukládají sem a příště se
+      # Zmenšené dlaždice ČÚZK a seznamy dlaždic se ukládají sem a příště se
       # neberou ze sítě. Vyprázdnění: docker volume rm omapmaker-webapp_download_cache
       OMAPMAKER_DOWNLOAD_CACHE_DIR: /data/cache
       # Docker na Windows nepropaguje události o změně souborů → polling
       WATCHFILES_FORCE_POLLING: "true"
     volumes:
       - ./backend/app:/app/app
+      # Mapový klíč musí odpovídat kódu, který ho kreslí
+      - ./backend/symbols4.xml:/app/symbols4.xml:ro
+      - ./backend/symbols10.xml:/app/symbols10.xml:ro
+      - ./backend/symbols15.xml:/app/symbols15.xml:ro
       - jobs:/data/jobs
       - download_cache:/data/cache
     command: >

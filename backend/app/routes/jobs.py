@@ -14,10 +14,12 @@ import asyncio
 
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 from ..core.job_store import JOBS_DIR, job_path as _job_path, read_job as _read_job, write_job as _write_job
-from ..core.cleanup import DOWNLOAD_SUBDIRS, purge_job_inputs, purge_job_outputs, release_job
+from ..core.cleanup import (DOWNLOAD_SUBDIRS, purge_job_inputs, purge_job_outputs, release_job,
+                            touch_downloads, touch_job_downloads)
+from ..core.run_retune_process import read_status as _read_retune, write_status as _write_retune
 
 router = APIRouter()
 # Jeden job má ve špičce ~1,5–2 GB RAM → při 8 GB stačí 2 souběžné joby
@@ -31,6 +33,8 @@ _waiting: list[str] = []
 # Běžící subprocessy a zrušené joby — pro tlačítko „Zrušit“ (/jobs/{id}/cancel)
 _running_procs: dict[str, asyncio.subprocess.Process] = {}
 _cancelled_jobs: set[str] = set()
+# Hotové joby, které se právě přepočítávají s jiným nastavením (/jobs/{id}/retune)
+_retune_tasks: dict[str, asyncio.Task] = {}
 
 
 def _queue_position(job_id: str) -> int | None:
@@ -147,9 +151,10 @@ async def _run_job_subprocess(job_id: str, job_dir: str):
                 })
             finally:
                 _running_procs.pop(job_id, None)
-                # Vstupy (upload i stažená data) už nejsou potřeba (re-render
-                # jede z cache pickle) — smazat hned.
+                # Nahrané vstupy už nejsou potřeba (re-render jede z cache
+                # pickle) — smazat hned. Stažená data zůstanou pro další běh.
                 purge_job_inputs(job_dir)
+                touch_job_downloads(job_dir)
                 # Neúspěšný job (chyba/zrušení/timeout) nemá co nabídnout →
                 # pryč i s výstupy, zůstane jen job.json se stavem.
                 if (_read_job(job_id) or {}).get("status") != "done":
@@ -224,13 +229,14 @@ async def create_job(
     dsm_server = _resolve_server_path(dsm_server_path)
 
     try:
-        # Stažená data se po doběhnutí jobu mažou (core/cleanup.py) — další
-        # generování ze stejného downloadu musí data stáhnout znovu.
+        # Stažená data zůstávají, dokud se používají; po delší nečinnosti je
+        # smaže core/cleanup.py a oblast se musí stáhnout znovu.
+        touch_downloads([dtm_server, dsm_server])
         if dtm_server_path and not (dtm_server and os.path.isfile(dtm_server)) \
                 and not (dtm and dtm.filename):
             raise HTTPException(
                 status_code=410,
-                detail="Stažená data už byla po předchozím generování smazána — stáhni prosím oblast znovu.",
+                detail="Stažená data už byla po delší nečinnosti smazána — stáhni prosím oblast znovu.",
             )
 
         # DTM — buď serverová cesta nebo upload
@@ -307,6 +313,10 @@ async def get_job(job_id: str):
     if pos is not None and job.get("status") == "queued":
         job["queue_position"] = pos
         job["queue_length"] = len(_waiting)
+    if job.get("status") == "done":
+        retune = _read_retune(os.path.join(JOBS_DIR, job_id))
+        if retune:
+            job["retune"] = {k: retune.get(k) for k in ("status", "progress", "step", "error")}
     return {"job_id": job_id, **job}
 
 
@@ -343,6 +353,7 @@ async def heartbeat_job(job_id: str):
     if _read_job(job_id) is None:
         raise HTTPException(status_code=404, detail="Výsledek už byl ze serveru smazán.")
     _touch_job(job_id)
+    touch_job_downloads(os.path.join(JOBS_DIR, job_id))
     return {"ok": True}
 
 
@@ -355,6 +366,10 @@ async def release_job_endpoint(job_id: str):
     job_dir = os.path.join(JOBS_DIR, job_id)
     if not os.path.isdir(job_dir):
         return {"released": False}
+    task = _retune_tasks.get(job_id)
+    if task is not None:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     released = await asyncio.to_thread(release_job, job_dir)
     return {"released": released}
 
@@ -476,6 +491,91 @@ async def get_colors(job_id: str):
     return FileResponse(colors_path, media_type="application/json")
 
 
+@router.get("/jobs/{job_id}/tune-data")
+async def get_tune_data(job_id: str):
+    """Podklady, ze kterých okno mapy přepočítává vrstvy podle posuvníků (core/tuning.py)."""
+    job = _read_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job nenalezen.")
+    _touch_job(job_id)
+    path = job.get("tune_path")
+    if job["status"] != "done" or not path or not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="Podklady pro ladění nejsou k dispozici.")
+    return FileResponse(path, media_type="application/octet-stream")
+
+
+class RetuneRequest(BaseModel):
+    """Nastavení, které jde měnit u hotové mapy (core/tuning.TUNABLE)."""
+    contour_interval: float = Field(ge=0.5, le=50)
+    sigma: float = Field(ge=0, le=20)
+    slope_threshold: float = Field(ge=20, le=80)
+    bins: list[float] = Field(min_length=4, max_length=4)
+    dep_min_diameter: float = Field(ge=0, le=50)
+    dep_max_diameter: float = Field(ge=0, le=50)
+    dep_min_depth: float = Field(ge=0.1, le=10)
+    kno_min_diameter: float = Field(ge=0, le=50)
+    kno_max_diameter: float = Field(ge=0, le=50)
+    kno_min_height: float = Field(ge=0.1, le=10)
+
+    @model_validator(mode="after")
+    def _bins_ascending(self):
+        if not all(0 < b <= 100 for b in self.bins) or sorted(self.bins) != self.bins:
+            raise ValueError("Hranice výšek vegetace musí být kladné a jít vzestupně.")
+        return self
+
+
+async def _run_retune(job_id: str, job_dir: str):
+    proc = None
+    try:
+        async with _job_semaphore:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "app.core.run_retune_process", job_id, job_dir,
+                cwd=os.getcwd(),
+            )
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=JOB_TIMEOUT_SECONDS)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.wait()
+        status = _read_retune(job_dir) or {}
+        job = _read_job(job_id)
+        if status.get("status") == "done" and job is not None:
+            job.update(status["paths"])
+            job.pop("custom_png_path", None)
+            _write_job(job_id, job)
+        elif status.get("status") != "error" and os.path.isdir(job_dir):
+            _write_retune(job_dir, {"status": "error", "progress": 0,
+                                    "step": "Přepočet se nedokončil.", "error": "interrupted"})
+    except asyncio.CancelledError:
+        # Uživatel výsledek opustil — složku jobu hned poté smaže release
+        if proc is not None and proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        raise
+    finally:
+        _retune_tasks.pop(job_id, None)
+
+
+@router.post("/jobs/{job_id}/retune")
+async def retune_job(job_id: str, body: RetuneRequest):
+    """Přepočítá PNG a GPKG hotové mapy s jiným nastavením. Vrací se hned,
+    průběh je v `retune` u GET /jobs/{id}."""
+    job = _read_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job nenalezen.")
+    if job["status"] != "done" or not job.get("tune_path"):
+        raise HTTPException(status_code=409, detail="Tuhle mapu nejde přepočítat, spusť generování znovu.")
+    if job_id in _retune_tasks:
+        raise HTTPException(status_code=409, detail="Mapa se už přepočítává.")
+    job_dir = os.path.join(JOBS_DIR, job_id)
+    with open(os.path.join(job_dir, "retune.json"), "w") as f:
+        json.dump({"params": body.model_dump()}, f)
+    _write_retune(job_dir, {"status": "queued", "progress": 0, "step": "Ve frontě..."})
+    _touch_job(job_id)
+    _retune_tasks[job_id] = asyncio.create_task(_run_retune(job_id, job_dir))
+    return {"ok": True}
+
+
 class RenderRequest(BaseModel):
     selected_codes: list[str] | None = None
 
@@ -494,6 +594,8 @@ async def render_custom(job_id: str, body: RenderRequest):
         raise HTTPException(status_code=404, detail="Job nenalezen.")
     if job["status"] != "done":
         raise HTTPException(status_code=425, detail="Job ještě není hotový.")
+    if job_id in _retune_tasks:
+        raise HTTPException(status_code=409, detail="Mapa se právě přepočítává, zkus to za chvíli.")
 
     job_dir = os.path.join(JOBS_DIR, job_id)
 

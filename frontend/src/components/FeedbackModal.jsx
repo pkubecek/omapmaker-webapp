@@ -17,7 +17,7 @@ const S = {
     display: 'flex', alignItems: 'center', justifyContent: 'center',
   },
   modal: {
-    background: 'var(--panel-bg)', borderRadius: 12, width: 480, maxWidth: '95vw', maxHeight: '90vh',
+    background: 'var(--panel-bg)', borderRadius: 12, width: 480, maxWidth: '95vw', maxHeight: '92%',
     display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 12px 48px rgba(0,0,0,0.2)',
   },
   header: {

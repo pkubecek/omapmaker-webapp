@@ -139,14 +139,39 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--sans) !important;
 }
 
-/* Mobile touch targets */
-@media (max-width: 768px) {
-  .leaflet-control-zoom a {
-    width: 36px !important;
-    height: 36px !important;
-    line-height: 36px !important;
-    font-size: 18px !important;
-  }
+/* ── Rozložení ───────────────────────────────────────────────── */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;                 /* bez části schované za lištou mobilního prohlížeče */
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top);
+}
+.app-shell,
+.safe-area {                      /* výřez displeje při držení naležato */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.tab-bar {
+  height: calc(56px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@media (max-width: 767px) {
+  .leaflet-control-attribution { font-size: 9px; }
+}
+
+/* ── Dotykové ovládání: větší cíle, vzhled na počítači beze změny ── */
+@media (pointer: coarse) {
+  .tap { min-width: 40px; min-height: 40px; justify-content: center; }
+  .tap-row { min-height: 38px; }
+  .tap-area { position: relative; }
+  .tap-area::after { content: ''; position: absolute; inset: -12px; }
+  input[type="range"] { height: 34px !important; }
+  input[type="checkbox"] { width: 20px !important; height: 20px !important; flex-shrink: 0; }
+  /* menší písmo by v iOS po klepnutí přiblížilo celou stránku */
+  input:not([type="checkbox"]):not([type="range"]), select, textarea { font-size: 16px !important; }
 }
 
 /* Custom scrollbar */

@@ -5,11 +5,15 @@
  * Chybí-li překlad, zobrazí se čeština (nic se nerozbije).
  * Proměnné:  t('Dlaždice {i}/{n}', { i: 1, n: 4 }).
  *
+ * Hlášky ze serveru (průběh, chyby):  tServer(msg)  podle locales/server.json,
+ * kde {} zastupuje libovolný text. Proměnnou {msg} překládá t() samo.
+ *
  * V komponentách:      const t = useT();
  * Mimo React (api.js): import { t } from './i18n';
  */
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import EN from './locales/en';
+import SERVER from './locales/server.json';
 
 export const LANGS = ['cs', 'en'];
 const KEY = 'omapmaker_lang';
@@ -30,6 +34,35 @@ export function getLang() {
   return current;
 }
 
+// Vzory hlášek ze serveru, nejkonkrétnější (nejdelší pevný text) první
+const SERVER_PATTERNS = Object.fromEntries(LANGS.map((lang) => [lang, Object.entries(SERVER[lang])
+  .filter(([src]) => src.includes('{}'))
+  .map(([src, out]) => ({
+    re: new RegExp(`^${src.split('{}').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('([^]*?)')}$`),
+    out: out.split('{}'),
+    weight: src.replaceAll('{}', '').length,
+  }))
+  .sort((a, b) => b.weight - a.weight)]));
+
+/** Přeloží hlášku ze serveru; neznámou vrátí beze změny. */
+export function tServer(msg) {
+  if (typeof msg !== 'string') return msg;
+  const text = msg.trim();
+  const exact = SERVER[current][text] ?? (current === 'en' ? EN[text] : undefined);
+  if (exact !== undefined) return msg.replace(text, () => exact);
+  for (const { re, out } of SERVER_PATTERNS[current]) {
+    const m = re.exec(text);
+    if (m) {
+      // vnořená hláška, např. „Dlaždice 1/4: Generuji vrstevnice...“
+      const filled = out.reduce((s, part, i) => s + tServer(m[i]) + part);
+      return msg.replace(text, () => filled);
+    }
+  }
+  // výčet zdrojů: „Česko (ČÚZK), Polsko (GUGiK)“
+  if (text.includes(', ')) return msg.split(', ').map(tServer).join(', ');
+  return msg;
+}
+
 const reportedMissing = new Set();
 
 export function t(text, vars) {
@@ -40,7 +73,7 @@ export function t(text, vars) {
   }
   let s = current === 'en' && EN[text] !== undefined ? EN[text] : text;
   if (vars) {
-    s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? String(vars[k]) : m));
+    s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(k === 'msg' ? tServer(vars[k]) : vars[k])));
   }
   return s;
 }

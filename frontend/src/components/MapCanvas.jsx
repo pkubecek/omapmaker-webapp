@@ -20,8 +20,22 @@ const btn = {
   alignItems: 'center', justifyContent: 'center', padding: 0,
 };
 
-export default function MapCanvas({ contentWidth, contentHeight, background = '#faf8f2', resetKey, children }) {
+/** Tlačítka +/−/⤢ vpravo dole. */
+export function ZoomButtons({ onIn, onOut, onFit }) {
   const t = useT();
+  return (
+    <div style={{
+      position: 'absolute', right: 12, bottom: 12, display: 'flex', flexDirection: 'column',
+      borderRadius: 'var(--radius-md)', overflow: 'hidden', boxShadow: '0 2px 8px var(--shadow)',
+    }}>
+      <button className="tap" style={btn} onClick={onIn} title={t('Přiblížit')}>+</button>
+      <button className="tap" style={btn} onClick={onOut} title={t('Oddálit')}>−</button>
+      <button className="tap" style={{ ...btn, fontSize: 13 }} onClick={onFit} title={t('Celá mapa')}>⤢</button>
+    </div>
+  );
+}
+
+export default function MapCanvas({ contentWidth, contentHeight, background = '#faf8f2', resetKey, children }) {
   const svgRef = useRef(null);
   const vb = useRef(null);
   const pointers = useRef(new Map());
@@ -132,14 +146,7 @@ export default function MapCanvas({ contentWidth, contentHeight, background = '#
       >
         {children}
       </svg>
-      <div style={{
-        position: 'absolute', right: 12, bottom: 12, display: 'flex', flexDirection: 'column',
-        borderRadius: 'var(--radius-md)', overflow: 'hidden', boxShadow: '0 2px 8px var(--shadow)',
-      }}>
-        <button style={btn} onClick={() => zoomCenter(1.5)} title={t('Přiblížit')}>+</button>
-        <button style={btn} onClick={() => zoomCenter(1 / 1.5)} title={t('Oddálit')}>−</button>
-        <button style={{ ...btn, fontSize: 13 }} onClick={fit} title={t('Celá mapa')}>⤢</button>
-      </div>
+      <ZoomButtons onIn={() => zoomCenter(1.5)} onOut={() => zoomCenter(1 / 1.5)} onFit={fit} />
     </div>
   );
 }

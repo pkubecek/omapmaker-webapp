@@ -125,6 +125,25 @@ def split_points_to_tiles(laz_path: str, target_crs_code: str, tile_boxes: list,
     return paths
 
 
+# Podíl bodů mimo terén, od kterého se mračno dá použít jako povrch (DSM)
+MIN_SURFACE_SHARE = 0.01
+
+
+def has_surface_points(laz_path: str) -> bool:
+    """Obsahuje mračno i něco jiného než terén a šum (vegetaci, budovy…)?
+    Rozhoduje, jestli jeden nahraný soubor může posloužit jako DMR i DMP."""
+    from .laz_thin import class_mask
+    with laspy.open(laz_path) as fh:
+        need = max(1, int(fh.header.point_count * MIN_SURFACE_SHARE))
+        found = 0
+        for chunk in fh.chunk_iterator(1_000_000):
+            clas = np.array(chunk.classification)
+            found += int(np.count_nonzero(class_mask("dsm", clas) & ~class_mask("dtm", clas)))
+            if found >= need:
+                return True
+    return False
+
+
 def read_tile_points(path: str) -> np.ndarray:
     """Načte body dlaždice (N×3 float64). Prázdný/neexistující soubor → (0,3)."""
     if not path or not os.path.exists(path) or os.path.getsize(path) == 0:
@@ -278,6 +297,9 @@ def vegetation_height_grid(dmr_linear: np.ndarray, extent: tuple, pixel_size: fl
         height = height[tuple(idx)]
     win = int(round(0.7e-3 * scale / cell)) | 1
     height = median_filter(height, size=max(3, win), mode="nearest")
+    # na celé cm dolů: stejná hodnota se ukládá pro pozdější přepočet (tuning.py)
+    # a „výška < hranice třídy“ přitom platí dál
+    height = np.floor(height * 100 + 1e-6) / 100
     height[~np.isfinite(ground)] = np.nan
 
     transform = rasterio.transform.from_origin(x0, y0 + ny * cell, cell, cell)
@@ -538,11 +560,20 @@ def classify_vegetation(vegetation_height: np.ndarray, bins: list,
 # Rock / cliff detection
 # ---------------------------------------------------------------------------
 
+def rock_slope(dmr_grid: np.ndarray, pixel_size_x: float, pixel_size_y: float) -> np.ndarray:
+    """Sklon terénu ve stupních; u okraje dat a mimo ně 0. Místa bez dat = NaN."""
+    dy, dx = np.gradient(dmr_grid, pixel_size_y, pixel_size_x)
+    slope = np.rad2deg(np.arctan(np.hypot(dx, dy)))
+    slope[~binary_erosion(np.isfinite(dmr_grid), iterations=7)] = 0.0
+    return slope
+
+
 def vectorize_rocks(grid_x: np.ndarray, grid_y: np.ndarray,
                     dmr_grid: np.ndarray, transform,
                     slope_threshold_deg: float = 54,
-                    progress_cb=None) -> gpd.GeoDataFrame:
-    """Detekuje skalní srázy podle sklonu terénu."""
+                    progress_cb=None, slope: np.ndarray | None = None) -> gpd.GeoDataFrame:
+    """Detekuje skalní srázy podle sklonu terénu. Místa bez dat = NaN.
+    `slope` = už spočtený rock_slope, ať se nepočítá dvakrát."""
     def _cb(msg):
         print(f"[processor] {msg}")
         if progress_cb:
@@ -552,12 +583,9 @@ def vectorize_rocks(grid_x: np.ndarray, grid_y: np.ndarray,
     pixel_size_x = abs(transform.a)
     pixel_size_y = abs(transform.e)
 
-    dy, dx = np.gradient(dmr_grid, pixel_size_y, pixel_size_x)
-    slope = np.rad2deg(np.arctan(np.hypot(dx, dy)))
-
-    valid_data_mask = (dmr_grid > 0) & (~np.isnan(dmr_grid))
-    safe_mask = binary_erosion(valid_data_mask, iterations=7)
-    rock_mask_raw = (slope > slope_threshold_deg) & safe_mask
+    if slope is None:
+        slope = rock_slope(dmr_grid, pixel_size_x, pixel_size_y)
+    rock_mask_raw = slope > slope_threshold_deg
 
     rock_area = rock_mask_raw.astype(np.int32).T
     rock_area = np.flipud(rock_area)

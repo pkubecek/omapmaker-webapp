@@ -69,7 +69,15 @@ Průběh sledujte v pravém panelu — progress bar a log ukazují, v jaké fáz
 
 ---
 
-## 4. Stažení výsledků
+## 4. Doladění hotové mapy
+
+V okně hotové mapy (kliknutí na náhled) je tlačítko **„Doladit mapu“**. Posuvníky mění interval a vyhlazení vrstevnic, výšky vegetace, sklon skal i velikost kupek a prohlubní a mapa se hned překresluje. Počítá se to přímo v prohlížeči.
+
+PNG a GPKG mají původní nastavení, dokud nekliknete na **„Přepočítat PNG a GPKG“**. Měřítko, formát papíru a výběr dat se nastavují jen před generováním.
+
+---
+
+## 5. Stažení výsledků
 
 Po dokončení se v pravém panelu zobrazí náhled mapy. Kliknutím na náhled ho zvětšíte přes celou obrazovku.
 
@@ -112,7 +120,9 @@ docker compose up --build
 
 Backend běží ze stejného `backend/Dockerfile` jako produkce na Railway. Změny v `backend/app` a `frontend/src` se projeví hned bez restartu. `--build` je potřeba jen po změně `requirements.txt` nebo `package.json`. Zastavení: `docker compose down`.
 
-Stažené dlaždice z ČÚZK se lokálně ukládají do mezipaměti (Docker volume `download_cache`), takže opakované testy stejné oblasti nečekají na pomalé stahování. Vyprázdnění: `docker compose down` a pak `docker volume rm omapmaker-webapp_download_cache`. V produkci je mezipaměť vypnutá.
+Dlaždice z ČÚZK se po stažení zmenší (z cca 370 MB na 5 MB) a uloží do mezipaměti, takže stejná oblast se podruhé nestahuje. Nová data z ČÚZK se poznají podle data ve feedu. Lokálně leží v Docker volume `download_cache`; vyprázdnění: `docker compose down` a pak `docker volume rm omapmaker-webapp_download_cache`.
+
+V produkci je mezipaměť na dočasném disku kontejneru a po každém nasazení začíná prázdná. Má-li nasazení přežít, připojte volume a nastavte `OMAPMAKER_DOWNLOAD_CACHE_DIR` na jeho cestu. Strop určuje `OMAPMAKER_DOWNLOAD_CACHE_MAX_MB` (výchozí 2000), hodnota `off` v `OMAPMAKER_DOWNLOAD_CACHE_DIR` mezipaměť vypne.
 
 Pozor: soubory se symboly (`backend/symbols*.xml`) nejsou do kontejneru namapované. Po jejich změně je potřeba `docker compose up --build`.
 
@@ -128,6 +138,8 @@ Bez tokenu (třeba lokálně) se hlášení jen uloží jako JSON do `<OMAPMAKER
 ### Překlady
 
 Texty rozhraní jsou česky přímo v kódu a anglické překlady jsou v `frontend/src/locales/en.js` (klíčem je český text). V komponentě se text obalí `t('…')` z `useT()`. Chybějící překlad se zobrazí česky a ve vývojovém režimu se vypíše do konzole.
+
+Server posílá průběh a chyby česky a do angličtiny je převádí až frontend funkcí `tServer()` podle `frontend/src/locales/server.json`. `{}` v něm zastupuje proměnnou část hlášky. Když do backendu přidáte novou hlášku, doplňte ji i tam. Na chybějící překlad upozorní test `backend/tests/test_server_messages.py`.
 
 ### Novinky ve verzích
 

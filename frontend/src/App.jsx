@@ -7,12 +7,12 @@ import CuzkDownloader from './components/CuzkDownloader';
 import HelpModal from './components/HelpModal';
 import Tour, { TOUR_SEEN_KEY } from './components/Tour';
 import WhatsNewModal, { whatsNewSeen, markWhatsNewSeen } from './components/WhatsNewModal';
-import MobileLayout from './components/MobileLayout';
-import TabletLayout from './components/TabletLayout';
+import Layout from './components/Layout';
 import { useBreakpoint } from './hooks/useBreakpoint';
 import { startJob, getJobStatus, cancelJob, heartbeatJob, releaseJob } from './api';
 import FeedbackModal from './components/FeedbackModal';
-import { t, useT } from './i18n';
+import useTuning from './tuning/useTuning';
+import { t, tServer, useT } from './i18n';
 import { APP_VERSION } from './components/WhatsNewModal';
 
 const DEFAULT_SETTINGS = {
@@ -144,17 +144,22 @@ export default function App() {
           progress: data.progress ?? prev.progress,
           step: data.step ?? prev.step,
           started_at: data.started_at ?? prev.started_at,
+          warnings: data.warnings || [],
+          scale: data.scale ?? null,
           queuePosition: data.status === 'queued' ? (data.queue_position ?? null) : null,
           jobId,
         }));
         // Log jen při změně kroku — ve frontě se stav opakuje každých 1,5 s
         if (data.step && data.step !== lastStepRef.current) {
           lastStepRef.current = data.step;
-          addLog(data.step, data.status === 'error' ? 'warn' : 'info');
+          addLog(tServer(data.step), data.status === 'error' ? 'warn' : 'info');
         }
         if (data.status === 'done' || data.status === 'error' || data.status === 'cancelled') {
           stopPolling();
-          if (data.status === 'done') addLog(t('Analýza dokončena.'), 'ok');
+          if (data.status === 'done') {
+            (data.warnings || []).forEach((w) => addLog(t(w), 'warn'));
+            addLog(t('Analýza dokončena.'), 'ok');
+          }
           else if (data.status === 'cancelled') addLog(t('Job zrušen.'), 'warn');
           else {
             setJob((prev) => ({ ...prev, error: data.error || null }));
@@ -311,7 +316,10 @@ export default function App() {
     });
   }, [openFeedback, job, logLines, bbox]);
 
-  const { isMobile, isTablet } = useBreakpoint();
+  const { mode, landscape } = useBreakpoint();
+  const [pane, setPane] = useState('map');   // viditelný panel na telefonu a tabletu
+  const fill = mode !== 'desktop';           // panel vyplní místo, které mu dá Layout
+  const tuning = useTuning(job.status === 'done' ? job.jobId : null);
 
   const settingsPane = (
     <SettingsPanel
@@ -319,7 +327,7 @@ export default function App() {
       onSettings={setSettings}
       files={files}
       onFiles={setFiles}
-      isMobile={isMobile}
+      fill={fill}
     />
   );
 
@@ -330,7 +338,6 @@ export default function App() {
       onCuzkComplete={handleCuzkComplete}
       onHelp={() => setShowHelp(true)}
       onReport={openFeedback}
-      isMobile={isMobile}
     />
   );
 
@@ -343,46 +350,37 @@ export default function App() {
       onRun={handleRun}
       onCancel={handleCancel}
       onReportError={reportJobError}
-      isMobile={isMobile}
+      tuning={tuning}
+      fill={fill}
     />
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
+    <div className="app-shell">
       <Topbar
         status={topStatus}
-        isMobile={isMobile}
+        isMobile={mode === 'phone'}
         onFeedback={() => openFeedback({ kind: 'bug' })}
         onShowNews={() => setShowWhatsNew('history')}
       />
 
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', minHeight: 0 }}>
-        {isMobile ? (
-          <MobileLayout
-            settingsPane={settingsPane}
-            mapPane={mapPane}
-            outputPane={outputPane}
-          />
-        ) : isTablet ? (
-          <TabletLayout
-            settingsPane={settingsPane}
-            mapPane={mapPane}
-            outputPane={outputPane}
-          />
-        ) : (
-          <div style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
-            {settingsPane}
-            {mapPane}
-            {outputPane}
-          </div>
-        )}
+        <Layout
+          mode={mode}
+          landscape={landscape}
+          pane={pane}
+          onPane={setPane}
+          settingsPane={settingsPane}
+          mapPane={mapPane}
+          outputPane={outputPane}
+        />
       </div>
 
       {showWhatsNew && (
         <WhatsNewModal history={showWhatsNew === 'history'} onClose={() => setShowWhatsNew(false)} />
       )}
-      {showHelp && !showWhatsNew && <HelpModal onClose={handleHelpClose} isMobile={isMobile} />}
-      {showTour && !showHelp && <Tour onFinish={() => setShowTour(false)} isMobile={isMobile} />}
+      {showHelp && !showWhatsNew && <HelpModal onClose={handleHelpClose} />}
+      {showTour && !showHelp && <Tour onFinish={() => setShowTour(false)} onPane={setPane} isMobile={mode === 'phone'} />}
       {feedback && (
         <FeedbackModal
           initialKind={feedback.kind}

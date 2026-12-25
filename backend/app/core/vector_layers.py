@@ -6,7 +6,7 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import box
 
-from .symbols import SymbolLibrary, plot_symbol
+from .symbols import SymbolLibrary, plot_symbol, pt2m
 from .exporter import _oom_isom_code
 from .sprint_osm import (SPRINT_MAX_SCALE, build_sprint_layers,
                          sprint_building_mask, sprint_canopy_mask)
@@ -186,6 +186,15 @@ def add_vector_layers(
         if border_gdf is not None and not border_gdf.empty:
             plot_symbol(ax, sym_key, border_gdf, zorder, sym_library, current_crs, scale=scale)
 
+    def border_offset_m(fill_key):
+        """Vzdálenost osy čárkovaného okraje 505 od osy cesty (m): okraj
+        začíná přesně tam, kde končí hnědá výplň."""
+        width = 0.0
+        for key in (fill_key, "sym505b"):
+            sym = sym_library.get(key) if sym_library else None
+            width += float(sym["props"].get("linewidth", 0)) if sym else 0.0
+        return pt2m(width / 2, scale)
+
     if gdf is not None and not gdf.empty:
         gdf = gdf.reset_index(drop=True)
 
@@ -358,11 +367,12 @@ def add_vector_layers(
         else:
             pm("sym210", 18, c("natural") == "blockfield", gdf_polys)
 
-        # 211, 212 → sym210
+        # 211, 212 (hustší suť) — ISSprOM je nemá, tam se kreslí jako 210
         for code in ["211", "212"]:
             cgdf = isom(code)
             if cgdf is not None:
-                pm("sym210", 18, None, cgdf, to_mask=False)
+                sym = f"sym{code}" if sym_library.has(f"sym{code}") else "sym210"
+                pm(sym, 18, None, cgdf, to_mask=False)
 
         # 213 - Písek
         cgdf = isom("213")
@@ -490,9 +500,9 @@ def add_vector_layers(
         # 310 - Nezřetelná bažina
         cgdf = isom("310")
         if cgdf is not None:
-            pm("sym308", 25, None, cgdf, to_mask=False)
+            pm("sym310", 25, None, cgdf, to_mask=False)
         else:
-            pm("sym308", 25,
+            pm("sym310", 25,
                (c("wetland") == "marsh") | (c("water") == "wet_meadow"),
                gdf_polys)
 
@@ -518,10 +528,10 @@ def add_vector_layers(
                (c("natural") == "spring") & (c("covered") != "yes"),
                gdf_centroids)
 
-        # 313
+        # 313 - Výrazný vodní objekt
         cgdf = isom("313")
         if cgdf is not None:
-            pm("sym312", 52, None, cgdf, to_mask=False)
+            pm("sym313", 52, None, cgdf, to_mask=False)
 
     # ----------------------------------------------------------------
     # VEGETATION
@@ -653,10 +663,11 @@ def add_vector_layers(
 
         # 419 - Výrazný vegetační objekt
         cgdf = isom("419")
-        if cgdf is not None:
-            pm("sym419", 54, None, cgdf, to_mask=False)
-        else:
-            pm("sym419", 54, c("natural") == "tree_stump", gdf_centroids)
+        for sym, z in [("sym419mask", 54), ("sym419", 55)]:
+            if cgdf is not None:
+                pm(sym, z, None, cgdf, to_mask=False)
+            else:
+                pm(sym, z, c("natural") == "tree_stump", gdf_centroids)
 
     # ----------------------------------------------------------------
     # ROADS
@@ -762,11 +773,9 @@ def add_vector_layers(
         if cgdf is not None:
             pm("sym504", 45, None, cgdf, to_mask=False)
         elif sprint is not None:
-            # sprint: nezpevněná vozová cesta = 505.2 (stopa 2 m). Okraj dle
-            # OOM šablony: čára 0.5 mm, border shift 0.05 mm → osa 0.30 mm od středu
-            offset_5052_m = (0.5 / 2 + 0.05) / 1000 * scale
+            # sprint: nezpevněná vozová cesta = 505.2 (stopa 2 m)
             pm("sym505-2", 45, None, spr("track"), to_mask=False)
-            pm_border("sym505b", 45.5, None, spr("track"), offset_5052_m, to_mask=False)
+            pm_border("sym505b", 45.5, None, spr("track"), border_offset_m("sym505-2"), to_mask=False)
         elif zab("Cesta") is not None:
             mask = (_get_col(zab("Cesta"), "povrch_p").isin([
                 "zpevněný (nosný terén, štěrk, kalený povrch)",
@@ -788,9 +797,7 @@ def add_vector_layers(
                         (c("bridge") != "yes") & (c("access") != "private"))
         # 505 = plná hnědá linie + černě čárkované okraje po stranách
         # (posunuté rovnoběžné linie, ne dash uvnitř jedné linie).
-        # offset_m = poloviční šířka pruhu (0.35mm/2) přepočtená na mapové
-        # metry pro aktuální tiskové měřítko.
-        offset_505_m = (0.4 / 2) / 1000 * scale
+        offset_505_m = border_offset_m("sym505")
         if cgdf is not None:
             pm("sym505", 45, None, cgdf, to_mask=False)
             pm_border("sym505b", 45.5, None, cgdf, offset_505_m, to_mask=False)
@@ -905,11 +912,11 @@ def add_vector_layers(
         for sym, z in zip(["sym509Ba", "sym509Bb", "sym509a", "sym509b"], [60, 61, 62, 63]):
             pm(sym, z, mask_bridge_railway, gdf_lines)
 
-        # 509.2 - Tramvaj (sprint; v lesní mapě se nekreslí)
-        if isom("509.2") is not None:
-            pm("sym509-2", 41, None, isom("509.2"), to_mask=False)
-        else:
-            pm("sym509-2", 41, None, spr("tram"), to_mask=False)
+        # 509.2 - Tramvaj (sprint; v lesní mapě se nekreslí) — dvě tenké linky
+        for sym, z in [("sym509-2", 41), ("sym509-2b", 41.5)]:
+            if sym_library.has(sym):
+                pm(sym, z, None, isom("509.2") if isom("509.2") is not None else spr("tram"),
+                   to_mask=False)
 
     # ----------------------------------------------------------------
     # MAN MADE
@@ -966,10 +973,14 @@ def add_vector_layers(
             mask = _get_col(zab("Zed"), "typzed_p").isin(
                 ["protihluková stěna", "zeď vodního díla", "zeď ostatní"])
             pm("sym515a", 52, mask, zab("Zed"))
+            pm("sym515b", 52, mask, zab("Zed"))
         elif zab("HradbaValBastaOpevneni") is not None:
+            pm("sym515a", 52, None, zab("HradbaValBastaOpevneni"), to_mask=False)
             pm("sym515b", 52, None, zab("HradbaValBastaOpevneni"), to_mask=False)
         else:
-            pm("sym515a", 52, c("barrier").isin(["city_wall", "retaining_wall", "wall"]), gdf_lines)
+            mask = c("barrier").isin(["city_wall", "retaining_wall", "wall"])
+            pm("sym515a", 52, mask, gdf_lines)
+            pm("sym515b", 52, mask, gdf_lines)
 
         # 516 / 518 - Plot nebo zábradlí (překonatelný / nepřekonatelný),
         # 519 - Přelez. Jen sprint — v lesní mapě se ploty z OSM nekreslí.
@@ -1024,6 +1035,8 @@ def add_vector_layers(
                 else:
                     bmask = (c("building").notna() & (c("building") != "") &
                              ~c("building").isin(["roof"])).reindex(gdf_polys.index).fillna(False)
+                # zřícenina má vlastní znak 523 (přerušovaný obrys bez výplně)
+                bmask = bmask & (c("building") != "ruins").reindex(gdf_polys.index).fillna(True)
                 pm("sym521", 49, None, _cut_passages(_merge_touching(gdf_polys[bmask])), to_mask=False)
 
         # 522 - Zastřešení

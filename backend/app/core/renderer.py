@@ -9,8 +9,7 @@ import matplotlib
 matplotlib.use("Agg")   # bez GUI!
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
-from matplotlib.transforms import Affine2D
-from matplotlib.patches import PathPatch, Polygon as MplPolygon
+from matplotlib.patches import Polygon as MplPolygon
 from skimage import measure
 from shapely.geometry import (
     LineString, MultiLineString, Polygon, MultiPolygon,
@@ -25,6 +24,7 @@ from pyproj import Transformer
 
 from .symbols import SymbolLibrary, plot_symbol
 from .exporter import _oom_isom_code
+from .geo_ref import isom_scale
 
 
 SCALE_DEFAULT = 10000
@@ -79,6 +79,7 @@ FORM_LINE_SHIFT_KEEP_M = 3.0   # ... a po jaké odchylce ještě pokračuje
 FORM_LINE_MIN_GAP_M = 20.0     # menší rozestup vrstevnic → čára by se mezi ně nevešla
 FORM_LINE_JOIN_M = 15.0        # kratší přerušení se překlenou, ať nevznikají útržky
 FORM_LINE_REACH_M = 60.0       # vzdálenější vrstevnice už očekávaný tvar neurčuje
+FORM_LINE_BLOCK = 128           # strana bloku výpočtu v buňkách; na výsledek nemá vliv
 FORM_LINE_RING_M = 150.0       # větší uzavřená čára se posuzuje po úsecích jako otevřená
 
 
@@ -95,19 +96,27 @@ def _form_line_shift(dem, px, interval):
     band = np.where(valid, np.floor(np.where(valid, dem, 0) / interval), np.nan)
     # vzdálenost k místu bez dat — tam průběh sousední vrstevnice neznáme
     edge = distance_transform_edt(np.pad(valid, 1))[1:-1, 1:-1] * px
+    # Dál než `far` se nehledá, takže stačí počítat po blocích s takovým okrajem:
+    # výsledek je stejný, ale hladina nestojí průchod celou mřížkou.
     far = FORM_LINE_REACH_M
-    for k in np.unique(band[valid]):
-        sel = band == k
-        dist = []
-        for other in (band < k, band > k):
-            dist.append(np.minimum(distance_transform_edt(~other)[sel] * px, far)
-                        if other.any() else np.full(int(sel.sum()), far))
-        lo, hi = dist
-        total = lo + hi
-        frac = dem[sel] / interval - k
-        d = np.abs(frac - lo / total) * np.minimum(total, far)
-        d[np.maximum(lo, hi) > edge[sel]] = 0.0
-        shift[sel], gap[sel] = d, total
+    margin = int(np.ceil(far / px)) + 1
+    for i in range(0, dem.shape[0], FORM_LINE_BLOCK):
+        for j in range(0, dem.shape[1], FORM_LINE_BLOCK):
+            core = np.s_[i:i + FORM_LINE_BLOCK, j:j + FORM_LINE_BLOCK]
+            i0, j0 = max(0, i - margin), max(0, j - margin)
+            around = band[i0:i + FORM_LINE_BLOCK + margin, j0:j + FORM_LINE_BLOCK + margin]
+            inner = np.s_[i - i0:i - i0 + FORM_LINE_BLOCK, j - j0:j - j0 + FORM_LINE_BLOCK]
+            for k in np.unique(band[core][valid[core]]):
+                sel = band[core] == k
+                lo, hi = (
+                    np.minimum(distance_transform_edt(~other)[inner][sel] * px, far)
+                    if other.any() else np.full(int(sel.sum()), far)
+                    for other in (around < k, around > k))
+                total = lo + hi
+                frac = dem[core][sel] / interval - k
+                d = np.abs(frac - lo / total) * np.minimum(total, far)
+                d[np.maximum(lo, hi) > edge[core][sel]] = 0.0
+                shift[core][sel], gap[core][sel] = d, total
     return shift, gap
 
 
@@ -178,8 +187,8 @@ def generate_contour_layers(grid_x, grid_y, dmr_grid, clip_polygon=None,
 
     _cb("Generuji vrstevnice...")
 
-    valid_mask = (dmr_grid > 0) & (~np.isnan(dmr_grid))
-    dmr_plot = np.where(valid_mask, dmr_grid, np.nan)
+    # Bez dat = NaN. Nula ani záporná výška nejsou „bez dat“ (poldery, pobřeží).
+    dmr_plot = np.where(np.isfinite(dmr_grid), dmr_grid, np.nan)
 
     pad = 100
     dmr_padded = np.pad(dmr_plot, pad_width=pad, mode="edge")
@@ -251,8 +260,17 @@ def prune_contours(contour_layers: dict, extent: tuple, scale=10_000) -> dict:
 # Spádovky (ISOM 101.1 / 103.1)
 # ---------------------------------------------------------------------------
 
-SLOPE_TICK_MM = 0.47          # délka spádovky na mapě (OOM ISOM 2017-2: 101.1 i 103.1)
+# Délka spádovky na mapě od osy vrstevnice (mm). ISOM: 0,4 mm od okraje čáry
+# při 1:15 000; ISSprOM: 0,75 / 0,6 mm včetně tloušťky vrstevnice.
+SLOPE_TICK_ISOM_MM = {"base": 0.47, "major": 0.47, "minor": 0.47}
+SLOPE_TICK_SPRINT_MM = {"base": 0.75 - 0.21 / 2, "major": 0.75 - 0.21 / 2, "minor": 0.60 - 0.15 / 2}
 SLOPE_MIN_DIAMETER_MM = 1.0   # menší uzavřené prohlubně spádovku nedostanou (na mapě)
+
+
+def slope_tick_lengths(scale) -> dict:
+    """Délka spádovky v metrech terénu podle druhu vrstevnice."""
+    norm_mm = SLOPE_TICK_SPRINT_MM if scale <= 5_000 else SLOPE_TICK_ISOM_MM
+    return {k: mm / 1000 * isom_scale(scale) for k, mm in norm_mm.items()}
 
 
 def find_slope_lines(contour_layers: dict, grid_x, grid_y, dem, scale=10_000,
@@ -276,13 +294,13 @@ def find_slope_lines(contour_layers: dict, grid_x, grid_y, dem, scale=10_000,
     from shapely.strtree import STRtree
 
     min_diam = max(float(min_diameter_m or 0), SLOPE_MIN_DIAMETER_MM / 1000 * scale)
-    tick_len = SLOPE_TICK_MM / 1000 * scale
+    tick_len = slope_tick_lengths(scale)
 
     xs = grid_x[:, 0]
     ys = grid_y[0, :]
     dx = (xs[-1] - xs[0]) / (len(xs) - 1)
     dy = (ys[-1] - ys[0]) / (len(ys) - 1)
-    valid = np.isfinite(dem) & (dem > 0)
+    valid = np.isfinite(dem)
 
     pits = []   # (polygon, layer_key, ring)
     for layer_key in ("base", "major", "minor"):
@@ -342,7 +360,8 @@ def find_slope_lines(contour_layers: dict, grid_x, grid_y, dem, scale=10_000,
             # normála musí mířit dovnitř jámy (po spádu)
             if not poly.contains(Point(p.x + nx * 0.5, p.y + ny * 0.5)):
                 nx, ny = -nx, -ny
-            ticks.append(LineString([(p.x, p.y), (p.x + nx * tick_len, p.y + ny * tick_len)]))
+            length = tick_len[layer_key]
+            ticks.append(LineString([(p.x, p.y), (p.x + nx * length, p.y + ny * length)]))
             layers.append(layer_key)
 
     return gpd.GeoDataFrame({"layer": layers}, geometry=ticks)
@@ -421,38 +440,6 @@ def add_magnetic_north_lines(ax, extent, scale, rotation=0.0, spacing_mm=30,
 # ---------------------------------------------------------------------------
 # Main render function
 # ---------------------------------------------------------------------------
-
-def _plot_symbol_rotated(ax, sym_key, gdf, zorder, sym_library, current_crs, rotate_deg=0,
-                          scale: float = 10_000):
-    """Vykreslí bodový symbol s rotací — používá se pro prohlubně (180°)."""
-    from .symbols import _strip_custom_keys
-    from matplotlib.patches import PathPatch
-    from matplotlib.transforms import Affine2D
-
-    sym_data = sym_library.get(sym_key) if sym_library else None
-    if sym_data is None or sym_data.get("type") != "point" or sym_data.get("path") is None:
-        plot_symbol(ax, sym_key, gdf, zorder, sym_library, current_crs, scale=scale)
-        return
-
-    sym_path = sym_data["path"]
-    sym_props = sym_data["props"].copy()
-    _strip_custom_keys(sym_props)
-    if "solid_capstyle" in sym_props:
-        sym_props["capstyle"] = sym_props.pop("solid_capstyle")
-
-    for geom in gdf.geometry:
-        if geom is None or geom.is_empty:
-            continue
-        pts = []
-        if geom.geom_type == "Point":
-            pts.append((geom.x, geom.y))
-        elif geom.geom_type == "MultiPoint":
-            pts.extend([(p.x, p.y) for p in geom.geoms])
-        for x, y in pts:
-            t = Affine2D().rotate_deg(rotate_deg).translate(x, y) + ax.transData
-            patch = PathPatch(sym_path, transform=t, zorder=zorder, **sym_props)
-            ax.add_patch(patch)
-
 
 def render_map(
     *,
@@ -633,9 +620,7 @@ def render_map(
         if depressions and (selected_codes is None or "111" in selected_codes):
             _cb("Kreslím prohlubně...")
             dep_gdf = gpd.GeoDataFrame(geometry=depressions, crs=current_crs)
-            # Prohlubně (sym111) se kreslí otočené o 180° — stejně jako v originálu
-            _plot_symbol_rotated(ax, "sym111", dep_gdf, 21, sym_library, current_crs, rotate_deg=180,
-                                 scale=scale)
+            plot_symbol(ax, "sym111", dep_gdf, 21, sym_library, current_crs, scale=scale)
         if knolls and (selected_codes is None or "109" in selected_codes):
             _cb("Kreslím kupky...")
             kno_gdf = gpd.GeoDataFrame(geometry=knolls, crs=current_crs)

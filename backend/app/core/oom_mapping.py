@@ -93,7 +93,7 @@ _ISSPROM_OVERRIDES = {
     "sym505": "505.1",    # Unpaved footpath or track, 1.4 m
     "sym410l": "410.1",   # Impassable vegetation, minimum width (živý plot)
     "sym509a": "509.1", "sym509b": "509.1", "sym509Ba": "509.1", "sym509Bb": "509.1",
-    "sym509-2": "509.2",  # Tramway
+    "sym509-2": "509.2", "sym509-2b": "509.2",  # Tramway
     "sym511a": "511",
     "sym512-1": "512",    # Bridge, one side (vstup pod most/do tunelu)
     "sym512-2": "512.2",  # Underpass or tunnel

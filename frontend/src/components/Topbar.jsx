@@ -39,7 +39,7 @@ const styles = {
     cursor: 'pointer', textDecoration: 'underline dotted', textUnderlineOffset: 3,
     transition: 'opacity 0.15s',
   },
-  status: { fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'var(--mono)' },
+  status: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'var(--mono)' },
   actions: { display: 'flex', gap: 8 },
   btn: {
     background: 'none',
@@ -49,6 +49,8 @@ const styles = {
     borderRadius: 'var(--radius-sm)',
     fontSize: 11,
     fontFamily: 'var(--heading)',
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center',
@@ -89,7 +91,7 @@ export default function Topbar({ status, isMobile, onFeedback, onShowNews }) {
   const dark = theme === 'dark';
   const nextLang = lang === 'cs' ? 'en' : 'cs';
   return (
-    <div style={styles.bar}>
+    <div style={isMobile ? { ...styles.bar, padding: '0 10px' } : styles.bar}>
       <div style={styles.brand}>
         <img src={`${process.env.PUBLIC_URL}/logo64.png`} alt="" style={styles.logo} />
         OMapMaker
@@ -108,10 +110,11 @@ export default function Topbar({ status, isMobile, onFeedback, onShowNews }) {
           <span style={styles.version}>v{APP_VERSION}</span>
         )}
       </div>
-      <div style={styles.right}>
+      <div style={isMobile ? { ...styles.right, gap: 6 } : styles.right}>
         {!isMobile && <span style={styles.status}>{status}</span>}
         {onFeedback && (
           <button
+            className="tap"
             style={isMobile ? styles.themeBtn : styles.btn}
             onClick={onFeedback}
             title={t('Nahlásit chybu nebo poslat nápad')}
@@ -121,6 +124,7 @@ export default function Topbar({ status, isMobile, onFeedback, onShowNews }) {
           </button>
         )}
         <button
+          className="tap"
           style={{ ...styles.themeBtn, fontSize: 11, fontWeight: 600, fontFamily: 'var(--mono)' }}
           onClick={() => setLang(nextLang)}
           title={nextLang === 'en' ? 'Switch to English' : 'Přepnout do češtiny'}
@@ -129,6 +133,7 @@ export default function Topbar({ status, isMobile, onFeedback, onShowNews }) {
           {nextLang === 'cs' ? 'CZ' : 'EN'}
         </button>
         <button
+          className="tap"
           style={styles.themeBtn}
           onClick={toggle}
           title={dark ? t('Přepnout na světlý režim') : t('Přepnout na tmavý režim')}

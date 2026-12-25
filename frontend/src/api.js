@@ -90,6 +90,18 @@ export function getColorsUrl(jobId) {
   return `${BASE}/api/jobs/${jobId}/colors`;
 }
 
+// Podklady pro ladění parametrů u hotové mapy (viz tuning/useTuning.js)
+export async function getTuneData(jobId) {
+  const res = await fetch(`${BASE}/api/jobs/${jobId}/tune-data`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
+// Přepočet PNG a GPKG s novým nastavením; průběh je v `retune` u getJobStatus
+export async function retuneJob(jobId, params) {
+  await api.post(`/api/jobs/${jobId}/retune`, params);
+}
+
 export async function renderCustomPng(jobId, selectedCodes) {
   const res = await api.post(`/api/jobs/${jobId}/render`, {
     selected_codes: selectedCodes,

@@ -1,9 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import MapCanvas from './MapCanvas';
 import LayerSelector from './LayerSelector';
-import { useVectorElements, MAP_PAPER } from './VectorPreview';
+import VectorMap, { tunedCodes } from './VectorMap';
+import TuningPanel from './TuningPanel';
+import { MAP_PAPER } from './VectorPreview';
 import { downloadFile } from '../api';
-import { useT } from '../i18n';
+import { useBreakpoint } from '../hooks/useBreakpoint';
+import { tServer, useT } from '../i18n';
 
 const S = {
   overlay: {
@@ -41,7 +45,7 @@ const S = {
     background: 'var(--panel-bg)', overflowY: 'auto', flexShrink: 0,
     display: 'flex', flexDirection: 'column',
   },
-  section: { padding: '12px 14px', borderBottom: '0.5px solid var(--panel-border)' },
+  section: { breakInside: 'avoid', padding: '12px 14px', borderBottom: '0.5px solid var(--panel-border)' },
   label: {
     fontFamily: 'var(--mono)', fontSize: 10, letterSpacing: '0.08em',
     textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 8,
@@ -77,13 +81,12 @@ function useImageSize(url) {
 }
 
 export default function ResultViewer({
-  onClose, isMobile, vectorData, vectorsLoading, symbolColors,
-  selectedCodes, onSelectedChange, pngUrl, gpkgUrl, onRenderCustom, exporting,
+  onClose, vectorData, vectorsLoading, symbolColors,
+  selectedCodes, onSelectedChange, pngUrl, gpkgUrl, onRenderCustom, exporting, tuning, scale,
 }) {
   const t = useT();
   const [mode, setMode] = useState(vectorData ? 'vectors' : 'png');
   const hasFilter = selectedCodes !== null;
-  const { elements, width, height } = useVectorElements(vectorData, selectedCodes, symbolColors);
   const imgSize = useImageSize(mode === 'png' ? pngUrl : null);
 
   // Jakmile dorazí vektory, přepni na ně (okno se otevírá hned po dokončení jobu)
@@ -108,31 +111,36 @@ export default function ResultViewer({
       await downloadFile(url, filename);
     } catch (err) {
       console.error('Stažení selhalo', err);
-      setDlError(err.message || t('Stažení selhalo'));
+      setDlError(tServer(err.message) || t('Stažení selhalo'));
     } finally {
       setDlBusy(null);
     }
   };
+
+  const extraCodes = useMemo(() => tunedCodes(tuning.results), [tuning.results]);
+  // server nesmí vykreslovat výběr, zrovna když přepisuje soubory mapy
+  const renderBlocked = exporting || tuning.apply.status === 'running';
 
   const handleRender = async () => {
     await onRenderCustom();
     setMode('png');
   };
 
-  const modalStyle = isMobile
-    ? { ...S.modal, width: '100vw', height: '100%' }
-    : { ...S.modal, width: 'min(1500px, 96vw)', height: '92vh', borderRadius: 'var(--radius-lg)' };
-  const bodyStyle = isMobile ? { ...S.body, flexDirection: 'column' } : S.body;
-  const sideStyle = isMobile
+  const { mode: device, width, landscape } = useBreakpoint();
+  const stacked = !landscape && width < 1000;      // displej na výšku → ovládání pod mapou
+  const modalStyle = device === 'phone'
+    ? { ...S.modal, width: '100%', height: '100%' }
+    : { ...S.modal, width: 'min(1500px, 96%)', height: '94%', borderRadius: 'var(--radius-lg)' };
+  const bodyStyle = stacked ? { ...S.body, flexDirection: 'column' } : S.body;
+  const sideStyle = stacked
     ? { ...S.side, maxHeight: '42%', borderTop: '0.5px solid var(--panel-border)' }
-    : { ...S.side, width: 300, borderLeft: '0.5px solid var(--panel-border)' };
+    : { ...S.side, width: device === 'phone' ? 270 : 300, borderLeft: '0.5px solid var(--panel-border)' };
 
   let mapContent;
   if (mode === 'vectors') {
-    mapContent = elements ? (
-      <MapCanvas contentWidth={width} contentHeight={height} background={MAP_PAPER} resetKey="vectors">
-        {elements}
-      </MapCanvas>
+    mapContent = vectorData?.features?.length ? (
+      <VectorMap vectorData={vectorData} tuned={tuning.results} tuneHead={tuning.head}
+        selectedCodes={selectedCodes} symbolColors={symbolColors} scale={scale} />
     ) : (
       <div style={S.center}>{vectorsLoading ? t('Načítám vektorová data…') : t('Vektorová data nejsou k dispozici')}</div>
     );
@@ -148,36 +156,48 @@ export default function ResultViewer({
     );
   }
 
-  return (
-    <div style={S.overlay} onClick={onClose}>
+  // Mimo panel Výstup, který může být na telefonu zrovna schovaný
+  return createPortal(
+    <div className="safe-area" style={S.overlay} onClick={onClose}>
       <div style={modalStyle} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t('Výsledná mapa')}>
         <div style={S.header}>
           <div style={S.title}>{t('Výsledná mapa')}</div>
           <div style={S.seg}>
             <button
+              className="tap"
               style={{ ...S.segBtn, ...(mode === 'vectors' ? S.segBtnActive : {}) }}
               onClick={() => setMode('vectors')}
               disabled={!vectorData}
               title={t('Vektorový náhled — vrstvy jde zapínat a vypínat')}
-            >Vektor</button>
+            >{t('Vektor')}</button>
             <button
+              className="tap"
               style={{ ...S.segBtn, ...(mode === 'png' ? S.segBtnActive : {}) }}
               onClick={() => setMode('png')}
               title={t('PNG s plnou ISOM specifikací')}
             >PNG</button>
           </div>
-          <button style={S.close} onClick={onClose} title={t('Zavřít (Esc)')}>×</button>
+          <button className="tap" style={S.close} onClick={onClose} title={t('Zavřít (Esc)')}>×</button>
         </div>
 
         <div style={bodyStyle}>
           <div style={S.mapArea}>{mapContent}</div>
 
           <div style={sideStyle}>
+           <div style={stacked ? { columnWidth: 300, columnGap: 0 } : undefined}>
+            {vectorData && mode === 'vectors' && (
+              <div style={{ ...S.section, breakInside: 'auto' }}>
+                <div style={S.label}>{t('Ladění')}</div>
+                <TuningPanel tuning={tuning} />
+              </div>
+            )}
+
             {vectorData && (
               <div style={S.section}>
-                <div style={S.label}>Vrstvy</div>
+                <div style={S.label}>{t('Vrstvy')}</div>
                 <LayerSelector
                   vectorData={vectorData}
+                  extraCodes={extraCodes}
                   selectedCodes={selectedCodes}
                   onChange={onSelectedChange}
                   symbolColors={symbolColors}
@@ -193,23 +213,28 @@ export default function ResultViewer({
 
             <div style={S.section}>
               <div style={S.label}>Export</div>
+              {tuning.dirty && (
+                <div style={{ ...S.hint, marginTop: 0, marginBottom: 8 }}>
+                  {t('PNG a GPKG mají zatím předchozí nastavení. Nové do nich dostanete tlačítkem „Přepočítat PNG a GPKG“.')}
+                </div>
+              )}
               {hasFilter && (
-                <button style={{ ...S.btn, ...S.btnPrimary, opacity: exporting ? 0.6 : 1 }}
-                  onClick={handleRender} disabled={exporting}>
+                <button className="tap" style={{ ...S.btn, ...S.btnPrimary, opacity: renderBlocked ? 0.6 : 1 }}
+                  onClick={handleRender} disabled={renderBlocked}>
                   {exporting ? `⏳ ${t('Renderuji výběr…')}` : `⚙ ${t('Vyrenderovat PNG s vybranými vrstvami')}`}
                 </button>
               )}
-              <a style={{ ...S.btn, ...(hasFilter ? {} : S.btnPrimary) }} href={pngUrl} download="OMap.png"
+              <a className="tap" style={{ ...S.btn, ...(hasFilter ? {} : S.btnPrimary) }} href={pngUrl} download="OMap.png"
                 onClick={handleDownload(pngUrl, 'OMap.png')}>
                 ↓ {t('Stáhnout PNG')}
               </a>
               {hasFilter && selectedCodes.size === 0 ? (
                 <span style={{ ...S.btn, opacity: 0.4, cursor: 'not-allowed' }}
                   title={t('Není zapnutá žádná vrstva')}>
-                  ↓ Exportovat GPKG pro OOM
+                  ↓ {t('Exportovat GPKG pro OOM')}
                 </span>
               ) : (
-                <a style={S.btn} href={gpkgUrl} download="OMap.gpkg"
+                <a className="tap" style={S.btn} href={gpkgUrl} download="OMap.gpkg"
                   onClick={handleDownload(gpkgUrl, 'OMap.gpkg')}
                   title={hasFilter ? t('Exportují se jen zapnuté vrstvy') : undefined}>
                   {dlBusy === 'OMap.gpkg' ? `⏳ ${t('Připravuji GPKG…')}` : `↓ ${t('Exportovat GPKG pro OOM')}${hasFilter ? ` (${t('výběr')})` : ''}`}
@@ -219,9 +244,11 @@ export default function ResultViewer({
                 <div style={{ fontSize: 11, color: '#c0392b', marginTop: 4 }}>{dlError}</div>
               )}
             </div>
+           </div>
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

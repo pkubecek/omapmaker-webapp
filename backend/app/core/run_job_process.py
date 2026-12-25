@@ -64,6 +64,9 @@ def main():
             "gpkg_path": result.get("gpkg_path"),
             "vectors_path": result.get("vectors_path"),
             "colors_path": result.get("colors_path"),
+            "tune_path": result.get("tune_path"),
+            "scale": int(params.get("scale", 10000)),
+            "warnings": result.get("warnings") or [],
         })
     except Exception as e:
         traceback.print_exc()

@@ -70,7 +70,10 @@ class OomCollector:
         self._standard = standard_for_scale(scale)
         self._geojson_rows: list = []
 
-    def collect(self, sym_key: str, gdf: gpd.GeoDataFrame, group: str | None = None):
+    def collect(self, sym_key: str, gdf: gpd.GeoDataFrame, group: str | None = None,
+                lidar: bool = False):
+        """lidar=True: vrstva spočtená z výškových dat, kterou umí okno mapy
+        přepočítat podle posuvníků (v náhledu ji pak nahradí)."""
         if gdf is None or gdf.empty:
             return
         code = _oom_isom_code(sym_key)
@@ -93,6 +96,7 @@ class OomCollector:
             "sym_key": sym_key,
             "code": code,
             "group": group or "other",
+            "lidar": lidar,
             "geometry": gdf.geometry,
         })
 
@@ -154,7 +158,7 @@ class OomCollector:
     def export_geojson(self, output_path: str, simplify_tolerance: float | None = None):
         """
         Uloží lehký GeoJSON se všemi sesbíranými prvky, properties =
-        {code, sym_key, group}. Souřadnice zůstávají v `self._crs` (bez
+        {code, sym_key, group, lidar}. Souřadnice zůstávají v `self._crs` (bez
         reprojekce do WGS84) — frontend je jen škáluje do SVG viewBoxu pro
         schematický náhled, nekreslí je nad podkladovou mapou.
 
@@ -172,7 +176,8 @@ class OomCollector:
             if simplify_tolerance:
                 geom = geom.simplify(simplify_tolerance, preserve_topology=True)
             gdf = gpd.GeoDataFrame(
-                {"code": row["code"], "sym_key": row["sym_key"], "group": row["group"]},
+                {"code": row["code"], "sym_key": row["sym_key"], "group": row["group"],
+                 "lidar": row["lidar"]},
                 geometry=geom, crs=self._crs, index=geom.index,
             )
             frames.append(gdf)

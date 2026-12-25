@@ -34,12 +34,14 @@ from .processor import (
     load_dmp_grid,
     split_points_to_tiles, read_tile_points,
     dtm_grids_from_points, vegetation_height_grid,
-    classify_vegetation, vectorize_rocks,
-    make_clip_polygon,
+    classify_vegetation, vectorize_rocks, rock_slope,
+    make_clip_polygon, has_surface_points,
 )
 from .laz_thin import cell_size
-from .microrelief import detect as detect_microrelief
-from .renderer import generate_contour_layers, prune_contours, setup_map_figure, find_slope_lines
+from .microrelief import detect as detect_microrelief, select_forms
+from .renderer import (generate_contour_layers, prune_contours, setup_map_figure,
+                       find_slope_lines, slope_tick_lengths)
+from . import tuning
 from .symbols import SymbolLibrary
 from .exporter import OomCollector
 from .geo_ref import horizontal_crs, crs_label, crs_for_oom, magnetic_north_rotation, isom_scale
@@ -51,6 +53,11 @@ from .ortho_surface import fetch_ortho, ortho_surface_gdf
 TILE_SIZE_M = 1500
 OVERLAP_M = 150   # překryv kvůli artefaktům na hranicích
 UNDERGROWTH_SYM = {"Podrost_pomaly": "sym407", "Podrost_chuze": "sym409"}
+# Texty upozornění ukazuje frontend u hotové mapy (překlad: locales/en.js)
+WARN_NO_DSM = ("Chybí model povrchu (DMP), mapa je proto bez vegetace. "
+               "Bílá plocha neznamená les.")
+WARN_PARTIAL_DSM = ("Model povrchu (DMP) nepokrývá celou oblast. V části mapy chybí vegetace, "
+                    "bílá plocha tam neznamená les.")
 DSM_MARGIN_M = 5  # DSM body i kousek za hranou dlaždice, ať lineární interpolace nemá díry u okraje
 
 
@@ -148,10 +155,92 @@ def _compute_tiles(minx, maxx, miny, maxy, tile_size, overlap):
     return tiles
 
 
+PIXEL_SIZE = 0.5      # m, mřížka terénu
+
+
+def _clip_to_core(gdf, core):
+    """Ořez na jádro dlaždice (bez překryvu) — aby se prvky neduplikovaly."""
+    if gdf is None or gdf.empty:
+        return gdf
+    try:
+        return gpd.clip(gdf, box(core[0], core[2], core[1], core[3]))
+    except Exception:
+        return gdf
+
+
+def _grid_transform(extent, shape):
+    minx, maxx, miny, maxy = extent
+    return rasterio.transform.from_bounds(minx, miny, maxx, maxy, width=shape[0], height=shape[1])
+
+
+def _outside_mask(clip_polygon, extent, shape):
+    """Místa bez dat jsou NaN, ne nula: nula je platná výška a pod hladinou
+    moře (Nizozemsko) i záporná."""
+    cm_t = rasterize([(clip_polygon, 1)], out_shape=(shape[1], shape[0]),
+                     transform=_grid_transform(extent, shape), fill=0, default_value=1, dtype=np.uint8)
+    return ~np.flipud(cm_t).T.astype(bool)
+
+
+def _tile_vegetation(height, forest, veg_transform, params, core):
+    """Třídy porostu z výšky; nízká místa uvnitř lesa z OSM jsou paseky."""
+    if forest is not None:
+        height = height.copy()
+        height[(height < params["bins"][0]) & (height >= 0) & forest] = -1
+    gdf = classify_vegetation(height, params["bins"], veg_transform, isom_scale(params["scale"]))
+    if gdf is not None and not gdf.empty:
+        gdf = gdf.set_crs(params["crs"], allow_override=True)
+    return _clip_to_core(gdf, core)
+
+
+def _tile_rocks(slope, grid_x, grid_y, linear, extent, params, core):
+    gdf = vectorize_rocks(grid_x, grid_y, linear, _grid_transform(extent, linear.shape),
+                          slope_threshold_deg=params["slope_threshold"], slope=slope)
+    if gdf is not None and not gdf.empty:
+        gdf = gdf.set_crs(params["crs"], allow_override=True)
+    return _clip_to_core(gdf, core)
+
+
+def _tile_contours(smooth, grid_x, grid_y, extent, clip_polygon, params, core):
+    """Vrstevnice a spádovky jedné dlaždice: (dict vrstev, GeoDataFrame spádovek)."""
+    crs, scale = params["crs"], params["scale"]
+    layers = generate_contour_layers(grid_x, grid_y, smooth, clip_polygon=clip_polygon,
+                                     interval=params["contour_interval"], scale=isom_scale(scale))
+    for k, gdf_c in layers.items():
+        if not gdf_c.empty:
+            layers[k] = gdf_c.set_crs(crs, allow_override=True)
+    # Generalizace dřív než spádovky a ořez na core (tady jsou čáry ještě celé)
+    layers = prune_contours(layers, extent, isom_scale(scale))
+
+    # Spádovky ve velkých jámách — z vrstevnic celé dlaždice i s překryvem
+    # (jáma u hranice dlaždice je tu ještě celá a uzavřená); do výsledku jen
+    # čárky začínající v core, ať se mezi dlaždicemi neduplikují.
+    try:
+        slope_lines = find_slope_lines(layers, grid_x, grid_y, smooth, scale=scale,
+                                       min_diameter_m=params["dep_max_diameter"])
+    except Exception as e:
+        print(f"[pipeline] Spádovky chyba: {e}")
+        slope_lines = gpd.GeoDataFrame({"layer": []}, geometry=[])
+    if not slope_lines.empty:
+        core_box = box(core[0], core[2], core[1], core[3])
+        starts = gpd.points_from_xy(
+            [g.coords[0][0] for g in slope_lines.geometry],
+            [g.coords[0][1] for g in slope_lines.geometry])
+        slope_lines = slope_lines[[core_box.covers(p) for p in starts]]
+    slope_lines = slope_lines.set_crs(crs, allow_override=True)
+    return {k: _clip_to_core(v, core) for k, v in layers.items()}, slope_lines
+
+
+def _tile_forms(cands, params):
+    return select_forms(
+        cands,
+        knoll=(params["kno_min_height"], params["kno_min_diameter"], params["kno_max_diameter"]),
+        depression=(params["dep_min_depth"], params["dep_min_diameter"], params["dep_max_diameter"]))
+
+
 def _process_tile(
     tile_bbox, dtm_tile_file, dsm_tile_file, dmp_path, params, sym_library,
     get_osm, zabaged_gdfs, isom_gdfs,
-    tile_idx, total_tiles, cb,
+    tile_idx, total_tiles, cb, tune_grids=None, job_dir=None,
 ):
     """
     Zpracuje jednu dlaždici. Vrátí dict s GeoDataFrames a numpy gridy.
@@ -161,14 +250,9 @@ def _process_tile(
     tx0, tx1, ty0, ty1, core_x0, core_x1, core_y0, core_y1 = tile_bbox
     pct_base = int(12 + (tile_idx / total_tiles) * 68)
 
+    core = (core_x0, core_x1, core_y0, core_y1)
     CURRENT_CRS = params["crs"]
-    SIGMA = params["sigma"]
-    SLOPE_THRESHOLD = params["slope_threshold"]
     BINS = params["bins"]
-    CONTOUR_INTERVAL = params.get("contour_interval", 5)
-    DEP = params.get("depressions", {})
-    KNO = params.get("knolls", {})
-    FIXED_PIXEL_SIZE = 0.5
 
     def tcb(msg):
         cb(pct_base, f"Dlaždice {tile_idx+1}/{total_tiles}: {msg}")
@@ -179,8 +263,8 @@ def _process_tile(
     try:
         dmr_grid_cubic, dmr_grid_linear, grid_x, grid_y, extent, dmr_points, dmr_z = dtm_grids_from_points(
             read_tile_points(dtm_tile_file),
-            pixel_size=FIXED_PIXEL_SIZE,
-            sigma_smooth=SIGMA,
+            pixel_size=PIXEL_SIZE,
+            sigma_smooth=params["sigma"],
             cell=params["dtm_cell"],
             progress_cb=tcb,
         )
@@ -192,15 +276,16 @@ def _process_tile(
 
     minx, maxx, miny, maxy = extent
     shape = grid_x.shape
-    transform = rasterio.transform.from_bounds(minx, miny, maxx, maxy,
-                                                width=shape[0], height=shape[1])
     clip_polygon = make_clip_polygon(dmr_points)
-    del dmr_z
+    ground_points = np.column_stack([dmr_points, dmr_z])
+    del dmr_points, dmr_z
 
-    # Výška porostu v hrubší mřížce (viz vegetation_height_grid)
+    # Výška porostu v hrubší mřížce (viz vegetation_height_grid). Bez DSM se
+    # vegetace vynechá — nulová výška by celou dlaždici zakreslila jako louku.
     tcb("Počítám výšku porostu...")
+    vegetation_height = veg_transform = None
     SCALE = params.get("scale", 10_000)
-    veg_kw = dict(extent=extent, pixel_size=FIXED_PIXEL_SIZE, cell=params["dsm_cell"], scale=SCALE)
+    veg_kw = dict(extent=extent, pixel_size=PIXEL_SIZE, cell=params["dsm_cell"], scale=SCALE)
     try:
         if dsm_tile_file:
             vegetation_height, veg_transform = vegetation_height_grid(
@@ -210,20 +295,16 @@ def _process_tile(
             vegetation_height, veg_transform = vegetation_height_grid(
                 dmr_grid_linear, dmp_grid=dmp_grid, **veg_kw)
             del dmp_grid
-        else:
-            raise ValueError("DSM není k dispozici")
     except Exception as e:
         print(f"[tile {tile_idx}] DSM chyba: {e}")
-        vegetation_height, veg_transform = vegetation_height_grid(
-            dmr_grid_linear, dmp_grid=dmr_grid_linear, **veg_kw)
+        tcb("Varování: model povrchu nejde použít, dlaždice bude bez vegetace")
     finally:
         _remove_quiet(dsm_tile_file)
 
     # Lesní maska z OSM — OSM se stahuje ve vlákně; čeká se na něj až tady
     # (u první dlaždice je obvykle dávno hotové, interpolace trvá déle).
     gdf_osm = get_osm() if callable(get_osm) else get_osm
-    veg_shape = vegetation_height.shape
-    forest_mask = np.zeros(veg_shape, dtype=np.uint8)
+    forest_polys = None
     avoid = None
     if gdf_osm is not None and not gdf_osm.empty:
         try:
@@ -233,51 +314,35 @@ def _process_tile(
             natural_col = gdf_tile_osm["natural"].fillna("") if "natural" in gdf_tile_osm.columns else ""
             landuse_col = gdf_tile_osm["landuse"].fillna("") if "landuse" in gdf_tile_osm.columns else ""
             forest_polys = gdf_tile_osm[(natural_col == "wood") | (landuse_col == "forest")].geometry
-            if not forest_polys.empty:
-                fm_t = rasterize(forest_polys, out_shape=(veg_shape[1], veg_shape[0]),
-                                  transform=veg_transform, fill=0, default_value=1, dtype=np.uint8)
-                forest_mask = np.flipud(fm_t).T
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[tile {tile_idx}] OSM maska chyba: {e}")
 
-    b1 = BINS[0]
-    is_clearing = ((vegetation_height < b1) & (vegetation_height >= 0)) & (forest_mask == 1)
-    vegetation_height[is_clearing] = -1
+    forest_mask = None
+    if vegetation_height is not None and forest_polys is not None and not forest_polys.empty:
+        try:
+            nx, ny = vegetation_height.shape
+            fm_t = rasterize(forest_polys, out_shape=(ny, nx),
+                              transform=veg_transform, fill=0, default_value=1, dtype=np.uint8)
+            forest_mask = np.flipud(fm_t).T == 1
+        except Exception as e:
+            print(f"[tile {tile_idx}] Lesní maska chyba: {e}")
 
-    # Clip maska
     if clip_polygon is not None:
         try:
-            cm_t = rasterize([(clip_polygon, 1)], out_shape=(shape[1], shape[0]),
-                              transform=transform, fill=0, default_value=1, dtype=np.uint8)
-            clip_mask = np.flipud(cm_t).T.astype(bool)
-            dmr_grid_linear_viz = np.nan_to_num(dmr_grid_linear, nan=0)
-            dmr_grid_linear_viz[~clip_mask] = 0
-            dmr_grid_cubic_viz = np.nan_to_num(dmr_grid_cubic, nan=0)
-            dmr_grid_cubic_viz[~clip_mask] = np.nan
-            print(f"[debug-contours] clip_polygon.bounds={clip_polygon.bounds}, "
-                  f"clip_mask shape={clip_mask.shape}, pixelů uvnitř={int(np.sum(clip_mask))}/{clip_mask.size}, "
-                  f"grid extent=({grid_x.min():.0f}..{grid_x.max():.0f}, {grid_y.min():.0f}..{grid_y.max():.0f})")
+            outside = _outside_mask(clip_polygon, extent, shape)
+            dmr_grid_linear[outside] = np.nan
+            dmr_grid_cubic[outside] = np.nan
         except Exception as e:
-            print(f"[debug-contours] Clip maska selhala: {e}")
-            dmr_grid_linear_viz = np.nan_to_num(dmr_grid_linear, nan=0)
-            dmr_grid_cubic_viz = np.nan_to_num(dmr_grid_cubic, nan=0)
-    else:
-        print("[debug-contours] clip_polygon is None — bez ořezu")
-        dmr_grid_linear_viz = np.nan_to_num(dmr_grid_linear, nan=0)
-        dmr_grid_cubic_viz = np.nan_to_num(dmr_grid_cubic, nan=0)
+            print(f"[tile {tile_idx}] Clip maska selhala: {e}")
 
-    del dmr_grid_linear, dmr_grid_cubic
     gc.collect()
 
     # Vegetace, skály, vrstevnice, mikrotvary
-    tcb("Klasifikuji vegetaci...")
-    gdf_vegetation = classify_vegetation(vegetation_height, BINS, veg_transform, isom_scale(SCALE))
-    if gdf_vegetation is not None and not gdf_vegetation.empty:
-        gdf_vegetation = gdf_vegetation.set_crs(CURRENT_CRS, allow_override=True)
-    print(f"[debug-contours] gdf_vegetation před clip_to_core: "
-          f"{0 if gdf_vegetation is None else len(gdf_vegetation)} prvků, "
-          f"bounds={None if gdf_vegetation is None or gdf_vegetation.empty else tuple(gdf_vegetation.total_bounds)}")
-    del vegetation_height
+    gdf_vegetation = None
+    if vegetation_height is not None:
+        tcb("Klasifikuji vegetaci...")
+        gdf_vegetation = _tile_vegetation(vegetation_height, forest_mask, veg_transform, params, core)
+    has_dsm = vegetation_height is not None
     gc.collect()
 
     # Podrost z mračna bodů (jen PL/CH/FR — viz undergrowth.py)
@@ -296,94 +361,53 @@ def _process_tile(
             print(f"[tile {tile_idx}] Podrost chyba: {e}")
 
     tcb("Vektorizuji skály...")
-    gdf_rocks = vectorize_rocks(grid_x, grid_y, dmr_grid_linear_viz, transform,
-                                  slope_threshold_deg=SLOPE_THRESHOLD)
-    if gdf_rocks is not None and not gdf_rocks.empty:
-        gdf_rocks = gdf_rocks.set_crs(CURRENT_CRS, allow_override=True)
+    slope = rock_slope(dmr_grid_linear, *_pixel_steps(extent, shape))
+    gdf_rocks = _tile_rocks(slope, grid_x, grid_y, dmr_grid_linear, extent, params, core)
 
     tcb("Generuji vrstevnice...")
-    contour_layers = generate_contour_layers(grid_x, grid_y, dmr_grid_cubic_viz,
-                                              clip_polygon=clip_polygon,
-                                              interval=CONTOUR_INTERVAL,
-                                              scale=isom_scale(SCALE))
-    valid_cubic = np.isfinite(dmr_grid_cubic_viz) & (dmr_grid_cubic_viz > 0)
-    print(f"[debug-contours] dmr_grid_cubic_viz: platných pixelů={int(np.sum(valid_cubic))}/{dmr_grid_cubic_viz.size}, "
-          f"min/max Z={np.nanmin(dmr_grid_cubic_viz) if np.any(valid_cubic) else 'N/A'}"
-          f"/{np.nanmax(dmr_grid_cubic_viz) if np.any(valid_cubic) else 'N/A'}")
-    print(f"[debug-contours] contour_layers PŘED clip_to_core: " +
-          ", ".join(f"{k}={0 if v is None else len(v)}" for k, v in contour_layers.items()))
-    for k, gdf_c in contour_layers.items():
-        if not gdf_c.empty:
-            contour_layers[k] = gdf_c.set_crs(CURRENT_CRS, allow_override=True)
-
-    # Generalizace dřív než spádovky a ořez na core (tady jsou čáry ještě celé)
-    contour_layers = prune_contours(contour_layers, extent, isom_scale(SCALE))
-
-    # Spádovky ve velkých jámách — z vrstevnic celé dlaždice i s překryvem
-    # (jáma u hranice dlaždice je tu ještě celá a uzavřená); do výsledku jen
-    # čárky začínající v core, ať se mezi dlaždicemi neduplikují.
-    try:
-        gdf_slope = find_slope_lines(
-            contour_layers, grid_x, grid_y, dmr_grid_cubic_viz,
-            scale=params.get("scale", 10_000),
-            min_diameter_m=params.get("dep_max_diameter", 5),
-        )
-    except Exception as e:
-        print(f"[tile {tile_idx}] Spádovky chyba: {e}")
-        gdf_slope = gpd.GeoDataFrame({"layer": []}, geometry=[])
-    del dmr_grid_cubic_viz, valid_cubic
+    contour_layers, gdf_slope = _tile_contours(dmr_grid_cubic, grid_x, grid_y, extent,
+                                               clip_polygon, params, core)
+    print(f"[tile {tile_idx}] Spádovky: {len(gdf_slope)} čárek")
+    del dmr_grid_cubic
 
     tcb("Kupky, jámy a rýhy...")
+    gx0, gy0 = float(grid_x[0, 0]), float(grid_y[0, 0])
     try:
-        forms = detect_microrelief(
-            np.where(dmr_grid_linear_viz > 0, dmr_grid_linear_viz, np.nan),
-            float(grid_x[0, 0]), float(grid_y[0, 0]), FIXED_PIXEL_SIZE,
-            knoll=(params["kno_min_height"], params["kno_min_diameter"], params["kno_max_diameter"]),
-            depression=(params["dep_min_depth"], params["dep_min_diameter"], params["dep_max_diameter"]),
-            avoid=avoid)
+        cands, gullies = detect_microrelief(dmr_grid_linear, gx0, gy0, PIXEL_SIZE, avoid=avoid)
     except Exception as e:
         print(f"[tile {tile_idx}] Malé tvary chyba: {e}")
-        forms = {"knolls": [], "depressions": [], "pits": [], "gullies": []}
+        cands, gullies = np.empty((0, 6)), []
     if SCALE <= 5_000:
-        forms["gullies"] = []   # ve městě jsou to výkopy a zářezy, ne erozní rýhy
-
-    # Ořez na core bbox (bez překryvu) — aby se prvky neduplikovaly
-    core_box = box(core_x0, core_y0, core_x1, core_y1)
-
-    def clip_to_core(gdf):
-        if gdf is None or gdf.empty:
-            return gdf
-        try:
-            return gpd.clip(gdf, core_box)
-        except Exception:
-            return gdf
-
-    gdf_vegetation = clip_to_core(gdf_vegetation)
-    gdf_undergrowth = clip_to_core(gdf_undergrowth)
-    gdf_rocks = clip_to_core(gdf_rocks)
-    for k in contour_layers:
-        contour_layers[k] = clip_to_core(contour_layers[k])
-    print(f"[debug-contours] core_box.bounds={core_box.bounds}")
-    print(f"[debug-contours] contour_layers PO clip_to_core: " +
-          ", ".join(f"{k}={0 if v is None else len(v)}" for k, v in contour_layers.items()))
-    print(f"[debug-contours] gdf_vegetation po clip_to_core: "
-          f"{0 if gdf_vegetation is None else len(gdf_vegetation)} prvků")
-    print(f"[debug-contours] gdf_rocks po clip_to_core: "
-          f"{0 if gdf_rocks is None else len(gdf_rocks)} prvků")
-    if not gdf_slope.empty:
-        starts = gpd.points_from_xy(
-            [g.coords[0][0] for g in gdf_slope.geometry],
-            [g.coords[0][1] for g in gdf_slope.geometry])
-        gdf_slope = gdf_slope[[core_box.covers(p) for p in starts]]
-    gdf_slope = gdf_slope.set_crs(CURRENT_CRS, allow_override=True)
-    print(f"[tile {tile_idx}] Spádovky: {len(gdf_slope)} čárek")
-    for k, geoms in forms.items():
-        if geoms:
-            clipped = clip_to_core(gpd.GeoDataFrame(geometry=geoms, crs=CURRENT_CRS))
-            forms[k] = list(clipped.explode(index_parts=False).geometry)
+        gullies = []   # ve městě jsou to výkopy a zářezy, ne erozní rýhy
+    cands = cands[(cands[:, 0] >= core_x0) & (cands[:, 0] <= core_x1)
+                  & (cands[:, 1] >= core_y0) & (cands[:, 1] <= core_y1)]
+    forms = _tile_forms(cands, params)
+    if gullies:
+        clipped = _clip_to_core(gpd.GeoDataFrame(geometry=gullies, crs=CURRENT_CRS), core)
+        gullies = list(clipped.explode(index_parts=False).geometry)
+    forms["gullies"] = gullies
     print(f"[tile {tile_idx}] Malé tvary: " + ", ".join(f"{k}={len(v)}" for k, v in forms.items()))
 
-    del dmr_grid_linear_viz, grid_x, grid_y
+    gdf_undergrowth = _clip_to_core(gdf_undergrowth, core)
+
+    # Podklady pro ladění u hotové mapy; bez nich mapa normálně vznikne
+    if tune_grids is not None:
+        try:
+            tune_grids.add_terrain(core, dmr_grid_linear, gx0, gy0, PIXEL_SIZE)
+            tune_grids.add_slope(core, slope, gx0, gy0, PIXEL_SIZE)
+            tune_grids.add_forms(cands)
+            veg = None
+            if has_dsm:
+                veg = (vegetation_height, forest_mask, veg_transform)
+                tune_grids.add_vegetation(
+                    core, vegetation_height, forest_mask, veg_transform.c,
+                    veg_transform.f - vegetation_height.shape[1] * veg_transform.a, veg_transform.a)
+            tuning.save_tile(job_dir, tile_idx, ground_points, core, veg, cands)
+        except Exception as e:
+            print(f"[tile {tile_idx}] Podklady pro ladění chyba: {e}")
+            tune_grids.failed = True
+
+    del dmr_grid_linear, slope, grid_x, grid_y, vegetation_height
     gc.collect()
 
     return {
@@ -396,7 +420,13 @@ def _process_tile(
         "slope_lines": gdf_slope,
         **forms,
         "clip_polygon": clip_polygon,
+        "has_dsm": has_dsm,
     }
+
+
+def _pixel_steps(extent, shape):
+    t = _grid_transform(extent, shape)
+    return abs(t.a), abs(t.e)
 
 
 def _remove_quiet(path):
@@ -406,6 +436,14 @@ def _remove_quiet(path):
         os.remove(path)
     except OSError:
         pass
+
+
+def _concat_frames(frames):
+    import pandas as pd
+    frames = [f for f in frames if f is not None and not f.empty]
+    if not frames:
+        return gpd.GeoDataFrame()
+    return gpd.GeoDataFrame(pd.concat(frames, ignore_index=True), crs=frames[0].crs)
 
 
 def _merge_tile_results(tile_results):
@@ -439,26 +477,20 @@ def _merge_tile_results(tile_results):
         if tr["clip_polygon"] is not None:
             all_clips.append(tr["clip_polygon"])
 
-    import pandas as pd
     from shapely.ops import unary_union
-
-    def safe_concat(frames):
-        if not frames:
-            return gpd.GeoDataFrame()
-        return gpd.GeoDataFrame(pd.concat(frames, ignore_index=True), crs=frames[0].crs)
 
     merged_contours = {}
     for k, frames in all_contours.items():
-        merged_contours[k] = safe_concat(frames)
+        merged_contours[k] = _concat_frames(frames)
 
     clip_union = unary_union(all_clips) if all_clips else None
 
     return {
-        "gdf_vegetation": safe_concat(all_veg),
-        "gdf_rocks": safe_concat(all_rocks),
+        "gdf_vegetation": _concat_frames(all_veg),
+        "gdf_rocks": _concat_frames(all_rocks),
         "contour_layers": merged_contours,
-        "slope_lines": safe_concat(all_slope),
-        "gdf_undergrowth": safe_concat(all_under),
+        "slope_lines": _concat_frames(all_slope),
+        "gdf_undergrowth": _concat_frames(all_under),
         **all_forms,
         "clip_polygon": clip_union,
     }
@@ -637,6 +669,13 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
     tiles = _compute_tiles(global_minx, global_maxx, global_miny, global_maxy,
                             TILE_SIZE_M, OVERLAP_M)
     n_tiles = len(tiles)
+    # Jeden soubor pro DMR i DMP (nebo jen DMR) funguje, když v něm jsou i body
+    # nad terénem. Jen s body terénu by výška porostu vyšla všude nulová.
+    if dmp_path and os.path.realpath(dmp_path) == os.path.realpath(dmr_path) \
+            and not has_surface_points(dmr_path):
+        cb(4, "Varování: soubor obsahuje jen terén, model povrchu chybí")
+        dmp_path = ""
+
     cb(5, f"Zpracuji {n_tiles} dlaždic ({TILE_SIZE_M}×{TILE_SIZE_M}m)...")
 
     # OSM a ZABAGED (REST) se stahují ve vlákně SOUBĚŽNĚ s načítáním LAZ —
@@ -857,12 +896,14 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
             print(f"[pipeline] ISOM {fname}: {e}")
 
     # Zpracování dlaždic
+    tune_grids = tuning.TuneGrids((global_minx, global_maxx, global_miny, global_maxy),
+                                  SCALE, tile_params["dsm_cell"])
     tile_results = []
     for i, tile_bbox in enumerate(tiles):
         result = _process_tile(
             tile_bbox, dtm_tile_files[i], dsm_tile_files[i], dmp_path, tile_params, sym_library,
             _get_osm, zabaged_gdfs, isom_gdfs,
-            i, n_tiles, cb,
+            i, n_tiles, cb, tune_grids, output_dir,
         )
         tile_results.append(result)
         gc.collect()
@@ -875,6 +916,14 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
     gdf_osm = _get_osm()
     zabaged_gdfs = {**(_zab_future.result() or {}), **zabaged_gdfs}
     _net_pool.shutdown(wait=False)
+
+    # Upozornění k hotové mapě
+    warnings = []
+    dsm_flags = [t["has_dsm"] for t in tile_results if t is not None]
+    if not any(dsm_flags):
+        warnings.append(WARN_NO_DSM)
+    elif not all(dsm_flags):
+        warnings.append(WARN_PARTIAL_DSM)
 
     # Sloučení výsledků
     cb(80, "Slučuji výsledky dlaždic...")
@@ -897,23 +946,119 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         del rgb_result
         gc.collect()
 
-    # Cache vektorových dat pro pozdější re-render s jiným výběrem vrstev
-    # (viz render_from_cache) — bez opětovného zpracování LiDAR dlaždic.
+    tune_path = None
+    if not tune_grids.failed:
+        try:
+            tune_path = tune_grids.write(
+                os.path.join(output_dir, f"{job_id}_tune.bin"),
+                {k: tile_params[k] for k in tuning.TUNABLE},
+                norm_scale=isom_scale(SCALE), scale=SCALE, tick_m=slope_tick_lengths(SCALE))
+        except Exception as e:
+            print(f"[pipeline] Podklady pro ladění chyba: {e}")
+    del tune_grids
+
+    result = _finish_outputs(job_id, output_dir, {
+        "merged": merged,
+        "gdf_osm": gdf_osm,
+        "zabaged_gdfs": zabaged_gdfs,
+        "isom_gdfs": isom_gdfs,
+        "global_extent": global_extent,
+        "current_crs": CURRENT_CRS,
+        "center": (CENTER_LON, CENTER_LAT),
+        "scale": SCALE,
+        "paper_format": PAPER_FORMAT,
+        "north_rotation": NORTH_ROTATION,
+        "layer_visibility": LAYER_VISIBILITY,
+        "selected_codes": SELECTED_CODES,
+        "sym_xml": sym_xml,
+        "tile_params": tile_params,
+        "n_tiles": n_tiles,
+    }, sym_library, cb)
+
+    elapsed = time.time() - start
+    mins, secs = divmod(int(elapsed), 60)
+    cb(100, f"Hotovo! Čas: {mins} min {secs} s · {n_tiles} dlaždic")
+    release_memory()
+    return {**result, "tune_path": tune_path, "warnings": warnings}
+
+
+def retune(job_id: str, job_dir: str, new_params: dict, out_dir: str, progress_cb) -> dict:
+    """
+    Přepočítá hotovou mapu s jiným nastavením (tuning.TUNABLE): jen vrstvy,
+    kterých se změna týká, z uložených mezivýsledků dlaždic. Výstupy zapíše do
+    `out_dir`, hotové soubory v `job_dir` nechává být.
+    """
+    progress_cb(2, "Načítám podklady...")
+    with gzip.open(_cache_path(job_dir, job_id), "rb") as f:
+        state = pickle.load(f)
+    old = state["tile_params"]
+    params = {**old, **new_params}
+    layers = tuning.changed_layers(old, params)
+    merged, n = state["merged"], state["n_tiles"]
+    parts = {k: [] for k in ("vegetation", "rocks", "contours", "slope_lines", "forms")}
+
+    for i in range(n if layers else 0):
+        progress_cb(5 + int(65 * i / n), f"Přepočítávám dlaždici {i + 1}/{n}...")
+        tile = tuning.load_tile(job_dir, i)
+        if tile is None:
+            continue
+        core = tile["core"]
+        if "forms" in layers:
+            parts["forms"].append(_tile_forms(tile["cands"], params))
+        if "vegetation" in layers and tile["veg"] is not None:
+            parts["vegetation"].append(_tile_vegetation(*tile["veg"], params, core))
+        if layers & {"rocks", "contours"}:
+            smooth, linear, gx, gy, extent, pts, _z = dtm_grids_from_points(
+                tile["points"], pixel_size=PIXEL_SIZE, sigma_smooth=params["sigma"],
+                cell=params["dtm_cell"])
+            clip_polygon = make_clip_polygon(pts)
+            if clip_polygon is not None:
+                outside = _outside_mask(clip_polygon, extent, linear.shape)
+                linear[outside] = np.nan
+                smooth[outside] = np.nan
+            if "rocks" in layers:
+                slope = rock_slope(linear, *_pixel_steps(extent, linear.shape))
+                parts["rocks"].append(_tile_rocks(slope, gx, gy, linear, extent, params, core))
+                del slope
+            if "contours" in layers:
+                c, s = _tile_contours(smooth, gx, gy, extent, clip_polygon, params, core)
+                parts["contours"].append(c)
+                parts["slope_lines"].append(s)
+            del smooth, linear, gx, gy
+        del tile
+        gc.collect()
+
+    if "vegetation" in layers:
+        merged["gdf_vegetation"] = _concat_frames(parts["vegetation"])
+    if "rocks" in layers:
+        merged["gdf_rocks"] = _concat_frames(parts["rocks"])
+    if "contours" in layers:
+        merged["contour_layers"] = {k: _concat_frames([c[k] for c in parts["contours"]])
+                                    for k in ("base", "major", "minor")}
+        merged["slope_lines"] = _concat_frames(parts["slope_lines"])
+    if "forms" in layers:
+        for k in ("knolls", "depressions", "pits"):
+            merged[k] = [p for f in parts["forms"] for p in f[k]]
+    del parts
+    gc.collect()
+
+    state["tile_params"] = params
+    result = _finish_outputs(job_id, out_dir, state, SymbolLibrary(state["sym_xml"]),
+                             lambda pct, msg: progress_cb(max(70, pct), msg))
+    progress_cb(100, "Hotovo!")
+    return result
+
+
+def _finish_outputs(job_id, output_dir, state, sym_library, cb) -> dict:
+    """Z hotových vrstev vytvoří PNG, GPKG a náhled. `state` se zároveň uloží pro
+    pozdější render s jiným výběrem vrstev (render_from_cache) a pro retune."""
+    merged, gdf_osm = state["merged"], state["gdf_osm"]
+    zabaged_gdfs, isom_gdfs = state["zabaged_gdfs"], state["isom_gdfs"]
+    CURRENT_CRS, SCALE = state["current_crs"], state["scale"]
+    CENTER_LON, CENTER_LAT = state["center"]
     try:
         with gzip.open(_cache_path(output_dir, job_id), "wb", compresslevel=1) as f:
-            pickle.dump({
-                "merged": merged,
-                "gdf_osm": gdf_osm,
-                "zabaged_gdfs": zabaged_gdfs,
-                "isom_gdfs": isom_gdfs,
-                "global_extent": global_extent,
-                "current_crs": CURRENT_CRS,
-                "scale": SCALE,
-                "paper_format": PAPER_FORMAT,
-                "north_rotation": NORTH_ROTATION,
-                "layer_visibility": LAYER_VISIBILITY,
-                "sym_xml": sym_xml,
-            }, f, protocol=pickle.HIGHEST_PROTOCOL)
+            pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
     except Exception as e:
         print(f"[pipeline] Cache pickle chyba (re-render s jiným výběrem nebude dostupný): {e}")
 
@@ -937,7 +1082,7 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
     ]:
         gdf_c = merged["contour_layers"].get(layer_key)
         if gdf_c is not None and not gdf_c.empty:
-            collector.collect(sym_key, gdf_c, group="contours")
+            collector.collect(sym_key, gdf_c, group="contours", lidar=True)
 
     # Spádovky — v GPKG jako krátké úsečky se symbolem vrstevnice (101/103),
     # ne jako bodové 101.1/103.1: OOM při importu z GPKG neumí nastavit
@@ -947,22 +1092,22 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         for sym_key, layers in [("sym101", ("base", "major")), ("sym103", ("minor",))]:
             sub = gdf_slope[gdf_slope["layer"].isin(layers)]
             if not sub.empty:
-                collector.collect(sym_key, sub, group="contours")
+                collector.collect(sym_key, sub, group="contours", lidar=True)
 
     # Skály
     if merged["gdf_rocks"] is not None and not merged["gdf_rocks"].empty:
-        collector.collect("sym201", merged["gdf_rocks"], group="rocks")
+        collector.collect("sym201", merged["gdf_rocks"], group="rocks", lidar=True)
 
     # Mikrotvary
     if merged["depressions"]:
         collector.collect("sym111", gpd.GeoDataFrame(
-            geometry=merged["depressions"], crs=CURRENT_CRS), group="contours")
+            geometry=merged["depressions"], crs=CURRENT_CRS), group="contours", lidar=True)
     if merged["knolls"]:
         collector.collect("sym109", gpd.GeoDataFrame(
-            geometry=merged["knolls"], crs=CURRENT_CRS), group="contours")
+            geometry=merged["knolls"], crs=CURRENT_CRS), group="contours", lidar=True)
     if merged["pits"]:
         collector.collect("sym112", gpd.GeoDataFrame(
-            geometry=merged["pits"], crs=CURRENT_CRS), group="contours")
+            geometry=merged["pits"], crs=CURRENT_CRS), group="contours", lidar=True)
     if merged["gullies"]:
         collector.collect("sym107", gpd.GeoDataFrame(
             geometry=merged["gullies"], crs=CURRENT_CRS), group="contours")
@@ -978,7 +1123,7 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         for class_name, sym_key in VEG_SYM.items():
             subset = veg[veg["class_name"] == class_name]
             if not subset.empty:
-                collector.collect(sym_key, subset, group="vegetation")
+                collector.collect(sym_key, subset, group="vegetation", lidar=True)
 
     # Podrost (šrafy) z mračna bodů
     ug = merged.get("gdf_undergrowth")
@@ -1019,18 +1164,18 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         gdf_osm=gdf_osm,
         zabaged_gdfs=zabaged_gdfs,
         isom_gdfs=isom_gdfs,
-        extent=global_extent,
+        extent=state["global_extent"],
         clip_polygon=merged["clip_polygon"],
         sym_library=sym_library,
         current_crs=CURRENT_CRS,
         scale=SCALE,
-        paper_format=PAPER_FORMAT,
-        north_rotation=NORTH_ROTATION,
-        layer_visibility=LAYER_VISIBILITY,
+        paper_format=state["paper_format"],
+        north_rotation=state["north_rotation"],
+        layer_visibility=state["layer_visibility"],
         output_png_path=output_png,
         progress_cb=lambda msg: cb(90, msg),
         collector=collector,
-        selected_codes=SELECTED_CODES,
+        selected_codes=state["selected_codes"],
     )
 
     # ISOM vlastní vrstvy — generický fallback i pro kódy, které
@@ -1076,11 +1221,7 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         print(f"[pipeline] GPKG chyba: {e}")
         gpkg_path = None
 
-    elapsed = time.time() - start
-    mins, secs = divmod(int(elapsed), 60)
-    cb(100, f"Hotovo! Čas: {mins} min {secs} a · {n_tiles} dlaždic")
-
-    result = {
+    return {
         "png_path": render_result["png_path"],
         "preview_path": render_result.get("preview_path"),
         "gpkg_path": gpkg_path,
@@ -1088,7 +1229,3 @@ def run_pipeline(job_id: str, params: dict, file_paths: dict,
         "vectors_path": vectors_path,
         "colors_path": colors_path,
     }
-
-    release_memory()
-
-    return result

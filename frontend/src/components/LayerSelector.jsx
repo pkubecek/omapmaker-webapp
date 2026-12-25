@@ -40,20 +40,21 @@ const S = {
 
 /**
  * vectorData: GeoJSON FeatureCollection s properties {code, sym_key, group} na každém feature
+ * extraCodes: [{ code, group }] — značky navíc, které vznikly až laděním parametrů
  * selectedCodes: Set<string> | null (null = všechny vybrané)
  * onChange: (newSelectedCodes: Set<string> | null) => void
  * symbolColors: {kód: barva} — volitelné, zobrazí barevné vzorky
  * showBulk: tlačítka Zapnout vše / Vypnout vše
  */
-export default function LayerSelector({ vectorData, selectedCodes, onChange, symbolColors, showBulk }) {
+export default function LayerSelector({ vectorData, extraCodes, selectedCodes, onChange, symbolColors, showBulk }) {
   const t = useT();
   const [openGroups, setOpenGroups] = useState({});
 
   const { groups, allCodes } = useMemo(() => {
     const g = {};
     const all = new Set();
-    (vectorData?.features || []).forEach((f) => {
-      const { code, sym_key, group } = f.properties || {};
+    const props = (vectorData?.features || []).map((f) => f.properties || {});
+    [...props, ...(extraCodes || [])].forEach(({ code, sym_key, group }) => {
       if (!code) return;
       all.add(code);
       if (!g[group]) g[group] = {};
@@ -61,7 +62,7 @@ export default function LayerSelector({ vectorData, selectedCodes, onChange, sym
       g[group][code].add(sym_key);
     });
     return { groups: g, allCodes: all };
-  }, [vectorData]);
+  }, [vectorData, extraCodes]);
 
   const isSelected = (code) => selectedCodes === null || selectedCodes.has(code);
 
@@ -69,7 +70,7 @@ export default function LayerSelector({ vectorData, selectedCodes, onChange, sym
     const base = selectedCodes === null ? new Set(allCodes) : new Set(selectedCodes);
     mutator(base);
     // pokud je vybráno úplně vše → reprezentuj jako null (= "bez filtru")
-    onChange(base.size === allCodes.size ? null : base);
+    onChange([...allCodes].every((c) => base.has(c)) ? null : base);
   };
 
   const toggleCode = (code) => {
@@ -91,8 +92,8 @@ export default function LayerSelector({ vectorData, selectedCodes, onChange, sym
     <div style={S.wrap}>
       {showBulk && (
         <div style={S.bulkRow}>
-          <button style={S.bulkBtn} onClick={() => onChange(null)}>{t('Zapnout vše')}</button>
-          <button style={S.bulkBtn} onClick={() => onChange(new Set())}>{t('Vypnout vše')}</button>
+          <button className="tap" style={S.bulkBtn} onClick={() => onChange(null)}>{t('Zapnout vše')}</button>
+          <button className="tap" style={S.bulkBtn} onClick={() => onChange(new Set())}>{t('Vypnout vše')}</button>
         </div>
       )}
       {Object.entries(groups).map(([groupName, codeMap]) => {
@@ -102,8 +103,8 @@ export default function LayerSelector({ vectorData, selectedCodes, onChange, sym
         const open = !!openGroups[groupName];
         return (
           <div key={groupName}>
-            <div style={S.groupRow}>
-              <span style={S.caret} onClick={() => setOpenGroups((o) => ({ ...o, [groupName]: !open }))}>
+            <div className="tap-row" style={S.groupRow}>
+              <span className="tap-area" style={S.caret} onClick={() => setOpenGroups((o) => ({ ...o, [groupName]: !open }))}>
                 {open ? '▾' : '▸'}
               </span>
               <input
@@ -119,7 +120,7 @@ export default function LayerSelector({ vectorData, selectedCodes, onChange, sym
               <span style={{ color: 'var(--text-muted)' }}>{codes.length}</span>
             </div>
             {open && codes.map((code) => (
-              <label style={S.codeRow} key={code}>
+              <label className="tap-row" style={S.codeRow} key={code}>
                 <input type="checkbox" checked={isSelected(code)} onChange={() => toggleCode(code)} />
                 {symbolColors && <span style={{ ...S.swatch, background: symbolColor(code, groupName, symbolColors) }} />}
                 <span>ISOM {code}</span>
