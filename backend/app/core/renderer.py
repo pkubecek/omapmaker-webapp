@@ -403,6 +403,36 @@ def setup_map_figure(extent, paper_format="A4 (Landscape)", scale=10_000):
     return fig, ax, (minx, maxx, miny, maxy)
 
 
+def write_georeference(png_path, map_extent, fig_size, crs, dpi=None):
+    """Vedle PNG zapíše world file (.pgw) a souřadnicový systém (.png.aux.xml),
+    který world file neobsahuje. QGIS, ArcGIS i GDAL pak mapu rovnou umístí.
+    Vrátí cestu k world file."""
+    import rasterio
+
+    dpi = dpi or PNG_DPI
+    minx, maxx, miny, maxy = map_extent
+    # Z rozměru papíru, ne obrázku: ten je zaokrouhlený dolů na celé pixely
+    psx = (maxx - minx) / (fig_size[0] * dpi)
+    psy = (maxy - miny) / (fig_size[1] * dpi)
+    # matplotlib kreslí od spodní hrany, zaokrouhlením tedy přijde o kousek nahoře
+    top = miny + int(fig_size[1] * dpi) * psy
+    world_file_path = os.path.splitext(png_path)[0] + ".pgw"
+    aux_path = png_path + ".aux.xml"
+    for path in (world_file_path, aux_path):
+        if os.path.exists(path):
+            os.remove(path)
+    try:
+        # .aux.xml píše GDAL sám (pořadí os se mezi systémy liší), PNG nemění.
+        # Musí být první: existující world file by při tom smazal.
+        with rasterio.open(png_path, "r+") as dst:
+            dst.crs = rasterio.crs.CRS.from_user_input(crs)
+    except Exception as e:
+        print(f"[renderer] Souřadnicový systém k PNG chyba: {e}")
+    with open(world_file_path, "w") as f:
+        f.write(f"{psx}\n0.0\n0.0\n{-psy}\n{minx + psx / 2}\n{top - psy / 2}\n")
+    return world_file_path
+
+
 # ---------------------------------------------------------------------------
 # Magnetic north lines
 # ---------------------------------------------------------------------------
@@ -581,12 +611,14 @@ def render_map(
 
     # Skály
     if layer_visibility.get("rocks", True):
-        if gdf_rocks is not None and not gdf_rocks.empty and (selected_codes is None or "201" in selected_codes):
+        if gdf_rocks is not None and not gdf_rocks.empty:
             _cb("Kreslím skály...")
             try:
                 rocks_cl = gpd.clip(gdf_rocks, clip_box_map)
-                if not rocks_cl.empty:
-                    rocks_cl.plot(ax=ax, color="black", zorder=51)
+                for sym_key, sub in rocks_cl.groupby("sym_key"):
+                    # spád srázu je vždy vpravo od čáry, terén se neptá
+                    if selected_codes is None or _oom_isom_code(sym_key) in selected_codes:
+                        plot_symbol(ax, sym_key, sub, 51, sym_library, current_crs, scale=scale)
             except Exception as e:
                 print(f"[renderer] Chyba skal: {e}")
 
@@ -659,6 +691,7 @@ def render_map(
     plt.subplots_adjust(left=0, right=1, top=1, bottom=0)
     transparent = paper_format == "Data Extent"
     plt.savefig(output_png_path, dpi=PNG_DPI, transparent=transparent)
+    fig_size = tuple(fig.get_size_inches())
     plt.close(fig)
 
     # Malý náhled pro web — prohlížeč nemusí kvůli miniatuře stahovat celé PNG
@@ -673,17 +706,9 @@ def render_map(
         print(f"[renderer] Náhled PNG chyba: {e}")
         preview_path = None
 
-    # World file
-    world_file_path = os.path.splitext(output_png_path)[0] + ".pgw"
+    # World file + souřadnicový systém
     try:
-        from PIL import Image
-        with Image.open(output_png_path) as img:
-            img_w, img_h = img.width, img.height
-        psx = (map_maxx - map_minx) / img_w
-        psy = (map_maxy - map_miny) / img_h
-        content = f"{psx}\n0.0\n0.0\n{-psy}\n{map_minx + psx/2}\n{map_maxy - psy/2}\n"
-        with open(world_file_path, "w") as f:
-            f.write(content)
+        world_file_path = write_georeference(output_png_path, map_extent, fig_size, current_crs)
     except Exception as e:
         print(f"[renderer] World file error: {e}")
         world_file_path = None

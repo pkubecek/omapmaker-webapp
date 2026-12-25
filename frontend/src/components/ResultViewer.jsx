@@ -82,7 +82,7 @@ function useImageSize(url) {
 
 export default function ResultViewer({
   onClose, vectorData, vectorsLoading, symbolColors,
-  selectedCodes, onSelectedChange, pngUrl, gpkgUrl, onRenderCustom, exporting, tuning, scale,
+  selectedCodes, onSelectedChange, pngUrl, pngZipUrl, gpkgUrl, onRenderCustom, exporting, tuning, scale,
 }) {
   const t = useT();
   const [mode, setMode] = useState(vectorData ? 'vectors' : 'png');
@@ -224,9 +224,10 @@ export default function ResultViewer({
                   {exporting ? `⏳ ${t('Renderuji výběr…')}` : `⚙ ${t('Vyrenderovat PNG s vybranými vrstvami')}`}
                 </button>
               )}
-              <a className="tap" style={{ ...S.btn, ...(hasFilter ? {} : S.btnPrimary) }} href={pngUrl} download="OMap.png"
-                onClick={handleDownload(pngUrl, 'OMap.png')}>
-                ↓ {t('Stáhnout PNG')}
+              <a className="tap" style={{ ...S.btn, ...(hasFilter ? {} : S.btnPrimary) }} href={pngZipUrl} download="OMap.zip"
+                onClick={handleDownload(pngZipUrl, 'OMap.zip')}
+                title={t('ZIP s mapou, world file a souřadnicovým systémem. Po rozbalení ji QGIS i další GIS rovnou umístí na správné místo.')}>
+                {dlBusy === 'OMap.zip' ? `⏳ ${t('Stahuji…')}` : `↓ ${t('Stáhnout PNG s world file')}`}
               </a>
               {hasFilter && selectedCodes.size === 0 ? (
                 <span style={{ ...S.btn, opacity: 0.4, cursor: 'not-allowed' }}

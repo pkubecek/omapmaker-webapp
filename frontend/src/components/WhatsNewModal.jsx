@@ -83,9 +83,14 @@ const NEWS_1_7 = [
     desc: 'Aplikace se přizpůsobí displeji na výšku i na šířku. Na tabletu je mapa vedle panelu s nastavením a výstupem, na telefonu se mezi nimi přepíná. Otočením se nic neztratí, ani rozběhnuté stahování.',
   },
   {
-    icon: '📐',
-    title: 'Velikosti znaků podle mapového klíče',
-    desc: 'Rozměry znaků jsou opravené v PNG, v GPKG i v tabulkách CRT. Měřítka 1:10 000 a 1:15 000 odpovídají klíči ISOM 2017-2, měřítko 1:4 000 klíči ISSprOM 2019-2.',
+    icon: '🪨',
+    title: 'Skály podle skutečného tvaru',
+    desc: 'Skalní věže a bloky se kreslí jako půdorys (206) a mezi nimi zůstávají volné průchody. Holé stěny, třeba v lomu, jsou čáry po horní hraně s čárkami po svahu (201, nízké 202).',
+  },
+  {
+    icon: '📍',
+    title: 'Georeferencované PNG',
+    desc: 'Mapa v PNG se teď stahuje v ZIPu i s world file a souřadnicovým systémem. Po rozbalení se v QGIS a dalších GIS programech rovnou zobrazí na správném místě.',
   },
   {
     icon: '🌐',

@@ -6,7 +6,7 @@
 import { readBlob, readTerrain } from './grid.js';
 import { contourLayers, smooth } from './contours.js';
 import { vegetationAreas } from './vegetation.js';
-import { rockAreas, steepCells } from './rocks.js';
+import { readRocks, rockModel } from './rocks.js';
 
 const LAYERS = {
   async contours(head, body) {
@@ -19,10 +19,8 @@ const LAYERS = {
     };
   },
   async rocks(head, body) {
-    const slope = await readBlob(body, head.slope.data);
-    const steep = steepCells(slope);
-    const work = { g: new Uint8Array(slope.length), visited: new Uint8Array(slope.length) };
-    return (p) => ({ 201: rockAreas(slope, steep, head, p.slope_threshold, work) });
+    const model = rockModel(await readRocks(body, head.rocks), head.rocks, head.scale);
+    return (p) => model(p.slope_threshold);
   },
   async vegetation(head, body) {
     const v = head.vegetation;

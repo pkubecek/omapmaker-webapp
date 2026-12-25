@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getPngUrl, getPreviewUrl, getGpkgUrl, getVectorsUrl, getColorsUrl, renderCustomPng, downloadFile } from '../api';
+import { getPngUrl, getPngZipUrl, getPreviewUrl, getGpkgUrl, getVectorsUrl, getColorsUrl, renderCustomPng, downloadFile } from '../api';
 import ResultViewer from './ResultViewer';
 import { t as tr, tServer, useT } from '../i18n';
 
@@ -181,7 +181,7 @@ function RunBtn({ disabled, onClick, children }) {
 }
 
 // Tlačítko se stažením + hover efekt
-function DlBtn({ href, download, disabled, primary, onClick, children }) {
+function DlBtn({ title, href, download, disabled, primary, onClick, children }) {
   const [hovered, setHovered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -416,6 +416,7 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
   };
 
   const currentPngUrl = customPngUrl || (jobId ? versioned(getPngUrl(jobId), rev) : undefined);
+  const pngZipUrl = jobId ? versioned(getPngZipUrl(jobId, !!customPngUrl), rev) : undefined;
   const currentGpkgUrl = jobId ? versioned(getGpkgUrl(jobId, selectedCodes), rev) : undefined;
   // GPKG se exportuje jen s vrstvami zakliknutými ve výběru (null = vše)
   const noLayersSelected = selectedCodes !== null && selectedCodes.size === 0;
@@ -553,6 +554,7 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
             selectedCodes={selectedCodes}
             onSelectedChange={setSelectedCodes}
             pngUrl={currentPngUrl}
+            pngZipUrl={pngZipUrl}
             gpkgUrl={currentGpkgUrl}
             onRenderCustom={handleExportCustomPng}
             exporting={exporting}
@@ -565,9 +567,10 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
           <div style={S.warning}>{t('PNG a GPKG mají zatím předchozí nastavení. Nové do nich dostanete tlačítkem „Přepočítat PNG a GPKG“.')}</div>
         )}
 
-        <DlBtn href={isDone && jobId ? currentPngUrl : undefined}
-          download="OMap.png" disabled={!isDone}>
-          ↓ {t('Stáhnout mapu v PNG')}
+        <DlBtn href={isDone && jobId ? pngZipUrl : undefined}
+          title={t('ZIP s mapou, world file a souřadnicovým systémem. Po rozbalení ji QGIS i další GIS rovnou umístí na správné místo.')}
+          download="OMap.zip" disabled={!isDone}>
+          ↓ {t('Stáhnout PNG s world file')}
         </DlBtn>
 
         <DlBtn href={isDone && jobId && !noLayersSelected ? currentGpkgUrl : undefined}
@@ -576,12 +579,12 @@ export default function OutputPanel({ job, logLines, canRun, running, onRun, onC
         </DlBtn>
 
         <DlBtn href={`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/api/crt/OMapMaker-OpenOrienteeringMapper_10_000.crt`}
-          download="OMapMaker-OpenOrienteeringMapper.crt">
+          download="OMapMaker-OpenOrienteeringMapper_10_000.crt">
           ↓ {t('Stáhnout CRT pro ISOM 2017-2')}
         </DlBtn>
 
         <DlBtn href={`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/api/crt/OMapMaker-OpenOrienteeringMapper_4_000.crt`}
-          download="OMapMaker-OpenOrienteeringMapper.crt">
+          download="OMapMaker-OpenOrienteeringMapper_4_000.crt">
           ↓ {t('Stáhnout CRT pro ISSprOM 2019-2')}
         </DlBtn>
       </div>

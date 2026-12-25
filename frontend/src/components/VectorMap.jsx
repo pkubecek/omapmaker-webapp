@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { symbolColor, MAP_PAPER } from './VectorPreview';
+import { mapOrder, WATER } from '../mapOrder';
 import { ZoomButtons } from './MapCanvas';
-import { ROCK_GROW_M } from '../tuning/rocks.js';
 
 /**
  * Náhled mapy na <canvas>: zvládne i desítky tisíc čar, takže se dá překreslovat
@@ -10,7 +10,8 @@ import { ROCK_GROW_M } from '../tuning/rocks.js';
  * tuned: { vrstva: výsledek } z useTuning — nahradí stejnou vrstvu ze serveru.
  */
 const LAYER_OF_CODE = {
-  101: 'contours', 102: 'contours', 103: 'contours', 201: 'rocks',
+  101: 'contours', 102: 'contours', 103: 'contours',
+  201: 'rocks', 202: 'rocks', 206: 'rocks',
   109: 'forms', 111: 'forms', 112: 'forms',
   401: 'vegetation', 403: 'vegetation', 405: 'vegetation', 406: 'vegetation', 408: 'vegetation', 410: 'vegetation',
 };
@@ -19,7 +20,11 @@ const LINE = {
   101: { mm: 0.14, sprint: 0.21, px: 0.8 },
   102: { mm: 0.25, sprint: 0.3, px: 1.4 },
   103: { mm: 0.1, sprint: 0.15, px: 0.7, dash: [2, 0.2], sprintDash: [3, 0.3] },
+  201: { mm: 0.35, sprint: 0.5, px: 1.6 },
+  202: { mm: 0.25, sprint: 0.3, px: 1.1 },
 };
+// Čárky srázů po svahu, vpravo od čáry: rozteč a délka v mm
+const TICK = { mm: 0.12, sprint: 0.18, gap: 0.5, sprintGap: 0.75, len: 0.575, sprintLen: 0.75 };
 const MAX_ZOOM = 60, MIN_ZOOM = 0.5;
 const SLOW_MS = 24;      // pomalejší překreslení při posunu nahradí posunutý obrázek
 
@@ -27,6 +32,24 @@ function addLines(path, { pts, ends }) {
   for (let e = 0, a = 0; e < ends.length; a = ends[e++]) {
     path.moveTo(pts[a], pts[a + 1]);
     for (let i = a + 2; i < ends[e]; i += 2) path.lineTo(pts[i], pts[i + 1]);
+  }
+  return path;
+}
+
+/** Čárky podél čar { pts, ends } (metry); m = metrů na mm mapy. */
+function addTicks(path, { pts, ends }, m, sprint) {
+  const gap = (sprint ? TICK.sprintGap : TICK.gap) * m, len = (sprint ? TICK.sprintLen : TICK.len) * m;
+  for (let e = 0, a = 0; e < ends.length; a = ends[e++]) {
+    let left = gap / 2;
+    for (let i = a + 2; i < ends[e]; i += 2) {
+      const x = pts[i - 2], y = pts[i - 1], dx = pts[i] - x, dy = pts[i + 1] - y, d = Math.hypot(dx, dy);
+      for (; d > 0 && left <= d; left += gap) {
+        const px = x + dx * left / d, py = y + dy * left / d;
+        path.moveTo(px, py);
+        path.lineTo(px + dy / d * len, py - dx / d * len);
+      }
+      left -= d;
+    }
   }
   return path;
 }
@@ -63,7 +86,15 @@ function serverItems(vectorData) {
     } else if (g.type.endsWith('LineString')) {
       const it = get(p, 'line');
       it.path = it.path || new Path2D();
-      many.forEach((c) => ring(it.path, c));
+      many.forEach((c) => {
+        ring(it.path, c);
+        // srázy i s body čar, ať se dají dokreslit čárky po svahu
+        if (p.lidar && LAYER_OF_CODE[p.code] === 'rocks') {
+          it.lines = it.lines || { pts: [], ends: [] };
+          c.forEach(([x, y]) => it.lines.pts.push(x - x0, y - y0));
+          it.lines.ends.push(it.lines.pts.length);
+        }
+      });
     } else if (g.type.endsWith('Polygon')) {
       // každý mnohoúhelník zvlášť, ať se překryvy navzájem nevyruší
       const it = get(p, 'area');
@@ -91,9 +122,9 @@ function tunedItems(layer, result) {
   } else if (layer === 'forms') {
     Object.entries(result).forEach(([code, points]) => out.push({ ...item(code, 'contours', 'point'), points }));
   } else {
-    Object.entries(result).forEach(([code, lines]) => out.push({
-      ...item(code, layer, 'area'), paths: [addLines(new Path2D(), lines)], grow: layer === 'rocks' ? ROCK_GROW_M : 0,
-    }));
+    Object.entries(result).forEach(([code, lines]) => out.push(code === '201' || code === '202'
+      ? { ...item(code, layer, 'line'), path: addLines(new Path2D(), lines), lines }
+      : { ...item(code, layer, 'area'), paths: [addLines(new Path2D(), lines)] }));
   }
   return out;
 }
@@ -110,10 +141,8 @@ export function tunedCodes(tuned) {
   return out;
 }
 
-const ORDER = { area: 1, line: 3, point: 4 };
-// lidarový porost dospod, skály nad ostatní plochy
-const rank = (it) => (it.kind === 'area' && it.layer === 'vegetation' ? 0
-  : it.kind === 'area' && it.group === 'rocks' ? 2 : ORDER[it.kind]);
+// lidarový porost dospod, ostatní podle barev klíče
+const rank = (it, sprint) => (it.kind === 'area' && it.layer === 'vegetation' ? -1 : mapOrder(it.code, it.kind, sprint));
 
 function drawPoints(ctx, it, s, m) {
   const r = Math.max(0.25 * m, 1.5 / s);       // kupka má na mapě 0,5 mm
@@ -149,8 +178,9 @@ export default function VectorMap({ vectorData, tuned, tuneHead, selectedCodes, 
       }
       all.push(...cache.current[layer].items);
     });
-    return all.map((it, i) => [it, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([it]) => it);
-  }, [base, tuned]);
+    const sprint = scale && scale <= 5000;
+    return all.map((it, i) => [it, i, rank(it, sprint)]).sort((a, b) => a[2] - b[2] || a[1] - b[1]).map(([it]) => it);
+  }, [base, tuned, scale]);
 
   const paint = useCallback((ctx, v, ratio) => {
     const sprint = scale && scale <= 5000, m = sprint ? scale / 1000 : 15;    // metrů na mm mapy
@@ -166,17 +196,22 @@ export default function VectorMap({ vectorData, tuned, tuneHead, selectedCodes, 
       } else place(0, 0);
       ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineJoin = 'round';
       if (it.kind === 'area') {
-        const rock = it.group === 'rocks';
-        ctx.globalAlpha = rock ? 0.8 : 0.45;
+        const solid = mapOrder(it.code, it.kind, sprint) >= WATER;
+        ctx.globalAlpha = solid ? 1 : 0.45;
         it.paths.forEach((p) => ctx.fill(p, 'evenodd'));
-        ctx.globalAlpha = rock ? 0.8 : 0.7;
-        ctx.lineWidth = Math.max(2 * (it.grow || 0), 0.5 / s);
+        ctx.globalAlpha = solid ? 1 : 0.7;
+        ctx.lineWidth = 0.5 / s;
         it.paths.forEach((p) => ctx.stroke(p));
       } else if (it.kind === 'line') {
-        const l = it.group === 'contours' && LINE[it.code];
+        const l = (it.group === 'contours' || it.lines) && LINE[it.code];
         ctx.lineWidth = l ? Math.max((sprint ? l.sprint : l.mm) * m, l.px / s) : 1.1 / s;
         if (l?.dash && !it.solid) ctx.setLineDash((sprint ? l.sprintDash : l.dash).map((d) => d * m));
         ctx.stroke(it.path);
+        if (it.lines && m * s * TICK.len > 2) {      // zdálky by čárky jen splývaly
+          if (it.ticksFor !== m) { it.ticks = addTicks(new Path2D(), it.lines, m, sprint); it.ticksFor = m; }
+          ctx.lineWidth = Math.max((sprint ? TICK.sprint : TICK.mm) * m, 0.6 / s);
+          ctx.stroke(it.ticks);
+        }
       } else drawPoints(ctx, it, s, m);
       ctx.restore();
     }

@@ -5,7 +5,7 @@ Okno s výslednou mapou přepočítává vrstevnice, skály, vegetaci a malé tv
 přímo v prohlížeči (frontend/src/tuning/), takže posouvání parametrů server nic
 nestojí. Pipeline k tomu uloží dvě věci:
 
-  <job>_tune.bin   balíček pro prohlížeč: terén, výška porostu, sklony a
+  <job>_tune.bin   balíček pro prohlížeč: terén, výška porostu, terén u skal a
                    kandidáti na kupky a jámy, jednotně přes celou oblast
   _tune/<i>.npz    mezivýsledky dlaždic pro server: až uživatel nastavení
                    potvrdí, přepočítají se z nich jen změněné vrstvy (retune)
@@ -20,15 +20,17 @@ import struct
 import zlib
 
 import numpy as np
-from scipy.ndimage import distance_transform_edt, map_coordinates, uniform_filter
+from scipy.ndimage import binary_dilation, distance_transform_edt, map_coordinates
 
-VERSION = 1
+from .rocks import CELL as ROCK_CELL, MARGIN as ROCK_MARGIN
+
+VERSION = 2
 HEIGHT_Q = 0.02          # m, krok výšek terénu
 VEG_Q = 0.125            # m; násobky 0,5 m z nastavení vyjdou přesně
 VEG_NODATA = 255
-SLOPE_Q = 0.5            # stupně
 SLOPE_MIN = 20.0         # nejmenší sklon skal, který jde nastavit
-LARGE_AREA_KM2 = 6.0     # nad ní hrubší mřížka sklonů, ať ji prohlížeč unese
+LARGE_AREA_KM2 = 6.0     # do ní má sprint terén po 1 m
+ROCK_BLOCK = 32          # buněk; terén u skal se posílá jen v blocích kolem strmých míst
 MAX_TERRAIN_CELLS = 4.5e6   # strop bodů terénu; velké oblasti mají v náhledu hrubší krok
 STORE_DIR = "_tune"
 
@@ -46,12 +48,11 @@ class TuneGrids:
         # sprint má vrstevnice po 2–2,5 m a drobnější tvary
         self.step = 1.0 if scale <= 5_000 and area <= LARGE_AREA_KM2 else 2.0
         self.step = max(self.step, np.ceil(2 * np.sqrt(area * 1e6 / MAX_TERRAIN_CELLS)) / 2)
-        self.rock_cell = 0.5 if area <= LARGE_AREA_KM2 else 1.0
         self.veg_cell = max(1, round(veg_cell / 0.5)) * 0.5
         self.xs, self.ys = self._axes(self.step, 1)
         self.z = np.full((len(self.xs), len(self.ys)), np.nan, dtype=np.float32)
-        self.rock_x, self.rock_y = self._axes(self.rock_cell, 0)
-        self.slope = np.zeros((len(self.rock_x), len(self.rock_y)), dtype=np.uint8)
+        self.rock_x, self.rock_y = self._axes(ROCK_CELL, 1)
+        self.rock_z = np.full((len(self.rock_x), len(self.rock_y)), np.nan, dtype=np.float32)
         self.veg_x, self.veg_y = self._axes(self.veg_cell, 0, 0.5)
         self.veg = np.full((len(self.veg_x), len(self.veg_y)), VEG_NODATA, dtype=np.uint8)
         self.forest = np.zeros_like(self.veg)
@@ -79,17 +80,12 @@ class TuneGrids:
         ii, jj = np.meshgrid(i, j, indexing="ij")
         self.z[w] = map_coordinates(linear, [ii, jj], order=1, mode="nearest")
 
-    def add_slope(self, core, slope, gx0, gy0, px):
-        w = self._window(self.rock_x, self.rock_y, core, self.rock_cell)
-        k = int(round(self.rock_cell / px))
-        s = np.where(np.isfinite(slope), slope, 0.0)
-        if k > 1:
-            s = uniform_filter(s, k, origin=-(k // 2))   # průměr buňky od jejího rohu
-        i = np.clip(np.round((self.rock_x[w[0]] - gx0) / px), 0, s.shape[0] - 1).astype(int)
-        j = np.clip(np.round((self.rock_y[w[1]] - gy0) / px), 0, s.shape[1] - 1).astype(int)
-        s = s[np.ix_(i, j)]
-        # nahoru: „sklon > práh“ platí i po zaokrouhlení, pokud je práh násobek kroku
-        self.slope[w] = np.where(s > SLOPE_MIN, np.ceil(s / SLOPE_Q), 0).astype(np.uint8)
+    def add_rocks(self, core, linear, gx0, gy0, px):
+        """Terén po 1 m pro skály — stejné body, jaké bere _tile_rocks na serveru."""
+        w = self._window(self.rock_x, self.rock_y, core, ROCK_CELL)
+        i = np.clip(np.round((self.rock_x[w[0]] - gx0) / px), 0, linear.shape[0] - 1).astype(int)
+        j = np.clip(np.round((self.rock_y[w[1]] - gy0) / px), 0, linear.shape[1] - 1).astype(int)
+        self.rock_z[w] = linear[np.ix_(i, j)]
 
     def add_vegetation(self, core, height, forest, x0, y0, cell):
         w = self._window(self.veg_x, self.veg_y, core, self.veg_cell)
@@ -107,6 +103,31 @@ class TuneGrids:
         if len(cands):
             self.forms.append(np.column_stack([cands[:, 0] - self.x0, cands[:, 1] - self.y0,
                                                cands[:, 2:]]))
+
+    def _rocks(self, grid, blob):
+        """Terén po 1 m jen kolem strmých míst; jinde a bez dat 0. None = skály nejsou."""
+        z = self.rock_z
+        gx, gy = np.gradient(z)
+        with np.errstate(invalid="ignore"):
+            steep = np.hypot(gx, gy) > np.tan(np.radians(SLOPE_MIN))
+        if not steep.any():
+            return None
+        b = ROCK_BLOCK
+        n = [-(-s // b) for s in z.shape]
+        i, j = np.nonzero(steep)
+        blocks = np.zeros(n, bool)
+        blocks[i // b, j // b] = True
+        blocks = binary_dilation(blocks, np.ones((3, 3), bool), iterations=-(-ROCK_MARGIN // b))
+        use = np.repeat(np.repeat(blocks, b, 0), b, 1)[:z.shape[0], :z.shape[1]] & np.isfinite(z)
+        base = float(np.floor(z[use].min())) - HEIGHT_Q
+        q = np.where(use, np.round((np.nan_to_num(z).astype(np.float64) - base) / HEIGHT_Q), 0)
+        # počítá se modulo 65536, takže stačí dva bajty na bod
+        q = q.astype(np.int64).astype(np.uint16)
+        d = q.copy()
+        d[1:] -= q[:-1]
+        r = d.copy()
+        r[:, 1:] -= d[:, :-1]
+        return {**grid(q, ROCK_CELL), "q": HEIGHT_Q, "base": base, "data": blob(r, "<u2")}
 
     def write(self, path, params, norm_scale, scale, tick_m):
         """Zapíše balíček. Vrací cestu, nebo None, když terén chybí celý."""
@@ -148,8 +169,7 @@ class TuneGrids:
             "terrain": {**grid(q, self.step), "q": HEIGHT_Q, "base": base,
                         "data": blob(r, "<i4"),
                         "valid": None if valid.all() else blob(valid, "|u1")},
-            "slope": {**grid(self.slope, self.rock_cell), "q": SLOPE_Q,
-                      "data": blob(self.slope, "|u1")},
+            "rocks": self._rocks(grid, blob),
             "vegetation": None,
             "forms": blob(np.concatenate(self.forms) if self.forms else np.empty((0, 6)), "<f4"),
         }

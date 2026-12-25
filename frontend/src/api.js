@@ -74,6 +74,11 @@ export function getPngUrl(jobId) {
   return `${BASE}/api/jobs/${jobId}/png`;
 }
 
+// PNG ke stažení: ZIP s world file a souřadnicovým systémem
+export function getPngZipUrl(jobId, custom = false) {
+  return `${BASE}/api/jobs/${jobId}/png_zip${custom ? '?custom=true' : ''}`;
+}
+
 // selectedCodes: null = vše, jinak Set/pole kódů z výběru vrstev
 export function getGpkgUrl(jobId, selectedCodes = null) {
   const url = `${BASE}/api/jobs/${jobId}/gpkg`;

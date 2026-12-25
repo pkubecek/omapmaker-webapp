@@ -34,11 +34,12 @@ from .processor import (
     load_dmp_grid,
     split_points_to_tiles, read_tile_points,
     dtm_grids_from_points, vegetation_height_grid,
-    classify_vegetation, vectorize_rocks, rock_slope,
+    classify_vegetation,
     make_clip_polygon, has_surface_points,
 )
 from .laz_thin import cell_size
 from .microrelief import detect as detect_microrelief, select_forms
+from .rocks import CELL as ROCK_CELL, rock_layers
 from .renderer import (generate_contour_layers, prune_contours, setup_map_figure,
                        find_slope_lines, slope_tick_lengths)
 from . import tuning
@@ -192,10 +193,11 @@ def _tile_vegetation(height, forest, veg_transform, params, core):
     return _clip_to_core(gdf, core)
 
 
-def _tile_rocks(slope, grid_x, grid_y, linear, extent, params, core):
-    gdf = vectorize_rocks(grid_x, grid_y, linear, _grid_transform(extent, linear.shape),
-                          slope_threshold_deg=params["slope_threshold"], slope=slope)
-    if gdf is not None and not gdf.empty:
+def _tile_rocks(linear, grid_x, grid_y, params, core):
+    k = int(round(ROCK_CELL / PIXEL_SIZE))
+    gdf = rock_layers(linear[::k, ::k], float(grid_x[0, 0]), float(grid_y[0, 0]),
+                      params["slope_threshold"], params["scale"])
+    if not gdf.empty:
         gdf = gdf.set_crs(params["crs"], allow_override=True)
     return _clip_to_core(gdf, core)
 
@@ -361,8 +363,7 @@ def _process_tile(
             print(f"[tile {tile_idx}] Podrost chyba: {e}")
 
     tcb("Vektorizuji skály...")
-    slope = rock_slope(dmr_grid_linear, *_pixel_steps(extent, shape))
-    gdf_rocks = _tile_rocks(slope, grid_x, grid_y, dmr_grid_linear, extent, params, core)
+    gdf_rocks = _tile_rocks(dmr_grid_linear, grid_x, grid_y, params, core)
 
     tcb("Generuji vrstevnice...")
     contour_layers, gdf_slope = _tile_contours(dmr_grid_cubic, grid_x, grid_y, extent,
@@ -394,7 +395,7 @@ def _process_tile(
     if tune_grids is not None:
         try:
             tune_grids.add_terrain(core, dmr_grid_linear, gx0, gy0, PIXEL_SIZE)
-            tune_grids.add_slope(core, slope, gx0, gy0, PIXEL_SIZE)
+            tune_grids.add_rocks(core, dmr_grid_linear, gx0, gy0, PIXEL_SIZE)
             tune_grids.add_forms(cands)
             veg = None
             if has_dsm:
@@ -407,7 +408,7 @@ def _process_tile(
             print(f"[tile {tile_idx}] Podklady pro ladění chyba: {e}")
             tune_grids.failed = True
 
-    del dmr_grid_linear, slope, grid_x, grid_y, vegetation_height
+    del dmr_grid_linear, grid_x, grid_y, vegetation_height
     gc.collect()
 
     return {
@@ -422,11 +423,6 @@ def _process_tile(
         "clip_polygon": clip_polygon,
         "has_dsm": has_dsm,
     }
-
-
-def _pixel_steps(extent, shape):
-    t = _grid_transform(extent, shape)
-    return abs(t.a), abs(t.e)
 
 
 def _remove_quiet(path):
@@ -1017,9 +1013,7 @@ def retune(job_id: str, job_dir: str, new_params: dict, out_dir: str, progress_c
                 linear[outside] = np.nan
                 smooth[outside] = np.nan
             if "rocks" in layers:
-                slope = rock_slope(linear, *_pixel_steps(extent, linear.shape))
-                parts["rocks"].append(_tile_rocks(slope, gx, gy, linear, extent, params, core))
-                del slope
+                parts["rocks"].append(_tile_rocks(linear, gx, gy, params, core))
             if "contours" in layers:
                 c, s = _tile_contours(smooth, gx, gy, extent, clip_polygon, params, core)
                 parts["contours"].append(c)
@@ -1096,7 +1090,8 @@ def _finish_outputs(job_id, output_dir, state, sym_library, cb) -> dict:
 
     # Skály
     if merged["gdf_rocks"] is not None and not merged["gdf_rocks"].empty:
-        collector.collect("sym201", merged["gdf_rocks"], group="rocks", lidar=True)
+        for sym_key, sub in merged["gdf_rocks"].groupby("sym_key"):
+            collector.collect(sym_key, sub, group="rocks", lidar=True)
 
     # Mikrotvary
     if merged["depressions"]:

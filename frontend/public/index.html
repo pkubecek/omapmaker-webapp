@@ -18,8 +18,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>OMapMaker – generátor map pro orientační běh </title>
-    <meta name="description" content="OMapMaker automaticky vytvoří orientační mapu z LiDARových dat ČÚZK a GUGiK a z OpenStreetMap. Výstup jako PNG a GeoPackage pro OpenOrienteering Mapper, symboly ISOM 2017-2 a ISSprOM 2019-2." />
+    <meta name="description" content="OMapMaker automaticky vytvoří mapu pro orientační běh z LiDARových dat ČÚZK a GUGiK a z OpenStreetMap. Výstup jako PNG a GeoPackage pro OpenOrienteering Mapper, symboly ISOM 2017-2 a ISSprOM 2019-2." />
     <meta name="robots" content="index, follow" />
+    <meta name="author" content="Josef Kubeček" />
     <meta name="google-site-verification" content="sNmtapNgDByZVyUn964hmNoFZBY157QqidYX9vSk-ns" />
     <meta name="theme-color" content="#1DA8D8" />
     <script>
@@ -40,8 +41,8 @@
     <meta property="og:site_name" content="OMapMaker" />
     <meta property="og:locale" content="cs_CZ" />
     <meta property="og:url" content="https://www.omapmaker.cz/" />
-    <meta property="og:title" content="OMapMaker – generátor orientačních map z LiDARu" />
-    <meta property="og:description" content="Vyberte oblast, stáhněte LiDAR data a získejte podklad orientační mapy pro OpenOrienteering Mapper." />
+    <meta property="og:title" content="OMapMaker – generátor map pro orientační běh z LiDARu" />
+    <meta property="og:description" content="Vyberte oblast, stáhněte LiDAR data a získejte podklad mapy pro orientační běh, který otevřete v OpenOrienteering Mapperu." />
     <meta property="og:image" content="https://www.omapmaker.cz/logo512.png" />
     <meta name="twitter:card" content="summary" />
 
@@ -52,12 +53,13 @@
         "@type": "WebApplication",
         "name": "OMapMaker",
         "url": "https://www.omapmaker.cz/",
-        "description": "Webová aplikace, která z LiDARových dat a OpenStreetMap automaticky vygeneruje orientační mapu (PNG a GeoPackage pro OpenOrienteering Mapper).",
+        "description": "Webová aplikace, která z LiDARových dat a OpenStreetMap automaticky vygeneruje mapu pro orientační běh (PNG a GeoPackage pro OpenOrienteering Mapper).",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Web",
         "inLanguage": "cs",
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CZK" },
+        "author": { "@type": "Person", "name": "Josef Kubeček", "url": "https://github.com/pkubecek" },
         "sameAs": ["https://github.com/pkubecek/omapmaker-webapp"]
       }
     </script>
@@ -75,8 +77,8 @@
     <!-- End Google Tag Manager (noscript) -->
     <noscript>
       <div style="color:#e6e6e6;font-family:sans-serif;padding:24px;max-width:720px">
-        <h1>OMapMaker – generátor orientačních map</h1>
-        <p>OMapMaker z LiDARových dat (ČÚZK, GUGiK) a OpenStreetMap automaticky vygeneruje orientační mapu jako PNG obrázek
+        <h1>OMapMaker – generátor map pro orientační běh</h1>
+        <p>OMapMaker z LiDARových dat (ČÚZK, GUGiK) a OpenStreetMap automaticky vygeneruje mapu pro orientační běh jako PNG obrázek
           i GeoPackage pro import do OpenOrienteering Mapperu. Podporuje lesní mapy ISOM 2017-2 (1:10 000, 1:15 000)
           a sprintové mapy ISSprOM 2019-2 (1:4 000).</p>
         <p>Pro spuštění aplikace povolte JavaScript.</p>

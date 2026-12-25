@@ -68,7 +68,7 @@ export default function useTuning(jobId) {
       if (live.current !== id) return;
       runners.current.forms = { compute: (p) => selectForms(cands, p) };
       for (const layer of ['contours', 'rocks', 'vegetation']) {
-        if (layer === 'vegetation' && !head.vegetation) continue;
+        if (layer !== 'contours' && !head[layer]) continue;     // v oblasti není co ladit
         const worker = new Worker(new URL('./worker.js', import.meta.url));
         const r = { worker, running: false, wanted: null };
         runners.current[layer] = r;

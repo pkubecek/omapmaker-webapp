@@ -153,6 +153,8 @@ class OomCollector:
                 except Exception as e:
                     print(f"[exporter] Chyba {layer_name} [{kind}]: {e}")
 
+        if written:
+            _widen_extents(output_path)
         print(f"[exporter] GPKG export ({self._standard}): {written} vrstev → {output_path}")
 
     def export_geojson(self, output_path: str, simplify_tolerance: float | None = None):
@@ -174,7 +176,10 @@ class OomCollector:
         for row in self._geojson_rows:
             geom = row["geometry"]
             if simplify_tolerance:
-                geom = geom.simplify(simplify_tolerance, preserve_topology=True)
+                # skály jemněji: hrubé obrysy by zavřely průchody mezi věžemi
+                rock = row["lidar"] and row["sym_key"] in ("sym201", "sym202", "sym206")
+                geom = geom.simplify(min(simplify_tolerance, 0.5) if rock else simplify_tolerance,
+                                     preserve_topology=True)
             gdf = gpd.GeoDataFrame(
                 {"code": row["code"], "sym_key": row["sym_key"], "group": row["group"],
                  "lidar": row["lidar"]},
@@ -198,6 +203,19 @@ def export_gpkg(layers: dict, output_path: str, current_crs: str = "EPSG:5514",
     for sym_key, gdf in layers.items():
         collector.collect(sym_key, gdf)
     collector.export(output_path)
+
+
+def _widen_extents(gpkg_path: str, margin: float = 100.0):
+    """Zvětší rozsah vrstev zapsaný v GPKG. OOM podle něj import ořezává: body
+    přesně na okraji zahodí a linie, které se ho dotýkají, rozdělí."""
+    import sqlite3
+    con = sqlite3.connect(gpkg_path)
+    try:
+        with con:
+            con.execute("UPDATE gpkg_contents SET min_x = min_x - ?, min_y = min_y - ?, "
+                        "max_x = max_x + ?, max_y = max_y + ?", (margin,) * 4)
+    finally:
+        con.close()
 
 
 def _gpkg_layer_srs(gpkg_path: str, layer_name: str) -> str | None:
@@ -246,4 +264,6 @@ def filter_gpkg(src_path: str, dst_path: str, codes) -> int:
             gdf = gdf.set_crs(srs_wkt, allow_override=True)
         gdf.to_file(dst_path, layer=layer_name, driver="GPKG")
         written += 1
+    if written:
+        _widen_extents(dst_path)
     return written

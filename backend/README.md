@@ -1,6 +1,6 @@
 # OMapMaker Backend
 
-FastAPI backend pro generování orientačních map z LiDAR dat ČÚZK.
+FastAPI backend pro generování map pro orientační běh z LiDAR dat ČÚZK.
 
 ## Struktura projektu
 
@@ -10,7 +10,8 @@ omapmaker-backend/
 │   ├── main.py              ← FastAPI app + CORS
 │   ├── core/
 │   │   ├── downloader.py    ← Stahování ČÚZK ATOM dlaždic
-│   │   ├── processor.py     ← DTM/DSM interpolace, vegetace, skály
+│   │   ├── processor.py     ← DTM/DSM interpolace, vegetace
+│   │   ├── rocks.py         ← skály: věže v půdorysu, srázy jako čáry
 │   │   ├── renderer.py      ← Vrstevnice, matplotlib → PNG
 │   │   ├── symbols.py       ← Načítání symbols.xml, kreslení ISOM
 │   │   ├── vector_layers.py ← OSM/ZABAGED/ISOM → ISOM symboly
@@ -115,7 +116,10 @@ Vrátí stav jobu.
 ---
 
 ### GET /api/jobs/{job_id}/png
-Stáhne vygenerovanou PNG mapu (1000 DPI).
+Vygenerovaná PNG mapa (600 DPI, proměnná `PNG_DPI`), pro zobrazení na webu.
+
+### GET /api/jobs/{job_id}/png_zip
+PNG ke stažení jako ZIP: `OMap.png`, world file `OMap.pgw` a souřadnicový systém `OMap.png.aux.xml`. S `?custom=true` PNG s vlastním výběrem vrstev.
 
 ### GET /api/jobs/{job_id}/gpkg
 Stáhne GPKG export pro OpenOrienteering Mapper.

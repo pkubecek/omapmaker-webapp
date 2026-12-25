@@ -16,7 +16,7 @@ from osmnx._errors import InsufficientResponseError
 from pyproj import CRS
 
 from app.core import pipeline
-from app.core.processor import has_surface_points, vectorize_rocks
+from app.core.processor import has_surface_points, vegetation_height_grid
 from app.core.renderer import find_slope_lines, generate_contour_layers
 
 X0, Y0, SIZE = 150_000.0, 480_000.0, 240   # Nizozemsko, EPSG:28992
@@ -83,15 +83,36 @@ class GridBelowSeaLevel(unittest.TestCase):
                 self.assertGreaterEqual(gdf.total_bounds[0], X0 + 117)
 
     def test_rocks(self):
-        from rasterio.transform import from_origin
-        tr = from_origin(X0, Y0 + SIZE, 1, 1)
-        areas = []
+        from app.core.rocks import rock_layers
+        lengths = []
         for base in (-60.0, 200.0):
             dem = np.where(self.gx > X0 + 120, base + 30.0, base)
-            rocks = vectorize_rocks(self.gx, self.gy, dem, tr, slope_threshold_deg=45)
-            areas.append(0 if rocks is None or rocks.empty else rocks.area.sum())
-        self.assertGreater(areas[1], 0)
-        self.assertAlmostEqual(areas[0], areas[1], delta=areas[1] * 0.01)
+            rocks = rock_layers(dem, X0, Y0, 45)
+            self.assertEqual(set(rocks.sym_key), {"sym201"})
+            lengths.append(rocks.length.sum())
+        self.assertGreater(lengths[1], 0)
+        self.assertAlmostEqual(lengths[0], lengths[1], delta=lengths[1] * 0.01)
+
+
+class BuildingsInSurface(unittest.TestCase):
+    """Okraj střechy nesmí vypadat jako porost; skutečný les zůstane."""
+
+    def height(self, building):
+        n, xs = 120, np.arange(120) + 0.5
+        x, y = (v.ravel() for v in np.meshgrid(xs, xs, indexing="ij"))
+        roof = (x > 40) & (x < 60) & (y > 40) & (y < 60)
+        edge = (x > 38) & (x < 62) & (y > 38) & (y < 62) & ~roof
+        z = np.select([roof, edge, y > 100], [8.0, 2.0, 15.0], 0.0)
+        pts = np.column_stack([x, y, z, roof * float(building)])
+        return vegetation_height_grid(np.zeros((n, n)), (0.5, n - 0.5, 0.5, n - 0.5), 1.0, 1.0, 10_000,
+                                      dsm_points=pts)[0]
+
+    def test_building_is_not_vegetation(self):
+        before, after = self.height(False), self.height(True)
+        self.assertGreater(before[50, 50], 7)
+        self.assertEqual(after[30:70, 30:70].max(), 0)
+        np.testing.assert_array_equal(after[:, 90:], before[:, 90:])
+        self.assertGreater(after[:, 105:].min(), 14)
 
 
 class Pipeline(unittest.TestCase):

@@ -11,10 +11,12 @@ import shutil
 import sys
 import time
 import asyncio
+import zipfile
 
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
+from starlette.background import BackgroundTask
 
 from ..core.job_store import JOBS_DIR, job_path as _job_path, read_job as _read_job, write_job as _write_job
 from ..core.cleanup import (DOWNLOAD_SUBDIRS, purge_job_inputs, purge_job_outputs, release_job,
@@ -401,6 +403,48 @@ async def get_png(job_id: str):
     if not png_path or not os.path.exists(png_path):
         raise HTTPException(status_code=404, detail="PNG nenalezeno.")
     return FileResponse(png_path, media_type="image/png", filename=f"OMap_{job_id}.png")
+
+
+def _write_png_zip(png_path: str, zip_path: str):
+    """PNG + world file + souřadnicový systém. Jména se musí shodovat, jinak je GIS nespáruje."""
+    base = os.path.splitext(png_path)[0]
+    # PNG už je zkomprimované, další komprese by jen zdržovala
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as z:
+        z.write(png_path, "OMap.png")
+        for path, name in ((base + ".pgw", "OMap.pgw"), (png_path + ".aux.xml", "OMap.png.aux.xml")):
+            if os.path.exists(path):
+                z.write(path, name)
+
+
+def _remove_file(path: str):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+@router.get("/jobs/{job_id}/png_zip")
+async def get_png_zip(job_id: str, custom: bool = False):
+    """Georeferencované PNG ke stažení (ZIP). `custom` = PNG s vlastním výběrem vrstev."""
+    job = _read_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job nenalezen.")
+    _touch_job(job_id)
+    if job["status"] != "done":
+        raise HTTPException(status_code=425, detail="Job ještě není hotový.")
+    png_path = job.get("custom_png_path" if custom else "png_path")
+    if not png_path or not os.path.exists(png_path):
+        raise HTTPException(status_code=404, detail="PNG nenalezeno.")
+    # Dočasný soubor, po odeslání se smaže (na Railway se soubory počítají do paměti)
+    zip_path = os.path.join(os.path.dirname(png_path), f"png_{uuid.uuid4().hex[:8]}.zip")
+    try:
+        await asyncio.to_thread(_write_png_zip, png_path, zip_path)
+    except Exception:
+        _remove_file(zip_path)
+        raise
+    return FileResponse(zip_path, media_type="application/zip", filename=f"OMap_{job_id}.zip",
+                        headers={"Cache-Control": "no-store"},
+                        background=BackgroundTask(_remove_file, zip_path))
 
 
 @router.get("/jobs/{job_id}/gpkg")

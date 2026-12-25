@@ -32,6 +32,9 @@ def raw_laz(x0, kind, seed=0):
     las = laspy.LasData(header)
     las.x, las.y, las.z = x, y, 300 + 0.1 * (x - X0) + rng.normal(0, .1, n)
     las.classification = np.where(np.arange(n) % 50 == 0, 7, 2 if kind == "dtm" else 1).astype(np.uint8)
+    if kind == "dsm":      # budova 10 × 10 m, třída 6
+        roof = (x - x0 > 20) & (x - x0 < 30) & (y - Y0 > 20) & (y - Y0 < 30)
+        las.classification = np.where(roof & (las.classification == 1), 6, las.classification)
     buf = io.BytesIO()
     las.write(buf, do_compress=True)
     return buf.getvalue()
@@ -198,6 +201,9 @@ class TileCache(Base):
         g = np.lexsort((np.floor(got[:, 1]), np.floor(got[:, 0])))
         self.assertEqual(len(got), len(x))
         self.assertLess(np.abs(got[g][:, :3] - np.column_stack([x, y, z])[o]).max(), 0.0051)
+        roof = got[got[:, 3] == 6]
+        self.assertEqual(len(roof), 100)
+        self.assertTrue(((roof[:, 0] - X0 > 20) & (roof[:, 0] - X0 < 30)).all())
 
 
 class DownloadedDataLifetime(Base):

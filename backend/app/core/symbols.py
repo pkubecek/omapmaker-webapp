@@ -128,6 +128,36 @@ class SymbolLibrary:
         return self._lib.items()
 
 
+# Pořadí barev podle klíče (zdola): plochy, zpevněné plochy, hnědá, voda, modré
+# linie, zelené body, černá. Číslo z volání řadí jen znaky téže barvy.
+# Stejné pořadí má náhled — frontend/src/mapOrder.js.
+# Odchylka od klíče: budovy a vodní plochy jsou nad vrstevnicemi (vrstevnice se
+# přes ně nekreslí) a široká silnice nad užšími, které do ní vedou.
+_ORDER = {
+    0: "213 214 302 307 308 310 408 412",
+    1: "501",
+    2: "101 102 103 104 105 106 107 108 109 110 111 112 113 114 115",
+    3: "301",
+    4: "303 304 305 306 309 311 312 313",
+    5: "410 417 418 419",
+}
+_BAND = {code: band for band, codes in _ORDER.items() for code in codes.split()}
+_BLACK = 6
+_BRIDGE_Z = 60
+
+
+def draw_order(sym_key: str, zorder: float, scale: float = 10_000) -> float:
+    """Pořadí znaku v mapě: barva podle klíče, uvnitř barvy `zorder` z volání."""
+    code = sym_key.removeprefix("sym")[:3]
+    if zorder >= _BRIDGE_Z:                              # mosty a vedení nade vším
+        return 700 + zorder
+    if zorder < 10 and code != "416":                    # plochy porostu a 520
+        return zorder
+    if scale <= 5_000 and code in ("503", "505"):        # ve sprintu jsou hnědé
+        return 100 + zorder
+    return 100 * _BAND.get(code, _BLACK) + zorder
+
+
 def plot_symbol(ax, sym_key: str, gdf: gpd.GeoDataFrame,
                 zorder: float, sym_library: SymbolLibrary,
                 current_crs: str = "EPSG:5514",
@@ -136,6 +166,7 @@ def plot_symbol(ax, sym_key: str, gdf: gpd.GeoDataFrame,
     """Vykreslí GeoDataFrame pomocí mapového znaku ze sym_library."""
     if gdf is None or gdf.empty:
         return
+    zorder = draw_order(sym_key, zorder, scale)
 
     sym_data = sym_library.get(sym_key) if sym_library else None
 

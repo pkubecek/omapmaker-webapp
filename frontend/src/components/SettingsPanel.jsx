@@ -188,7 +188,7 @@ const TOOLTIPS = {
   paper: 'Formát výstupního PNG. Pokud je vybrán "Extent dat" mapa se ořízne přesně na rozsah dat.',
   contourInterval: 'Základní interval vrstevnic v metrech. Hlavní vrstevnice se kreslí po 5násobku tohoto intervalu, pomocné po jeho polovině. Výchozí 5 m.',
   sigma: 'Míra vyhlazení vrstevnic. Vyšší hodnota = hladší vrstevnice, ale méně detailní. Doporučeno 3–6.',
-  slopeThreshold: 'Minimální sklon terénu (ve stupních) aby byl prvek klasifikován jako skála. Nižší = více skal, ale budou více splývat.',
+  slopeThreshold: 'Od jakého sklonu terénu (ve stupních) se kreslí skála: sráz jako čára, samostatný blok nebo věž jako půdorys. Nižší = více skal.',
   bin1: 'Výška do které je vegetace považována za otevřený prostor (znaky 401 a 403).',
   bin2: 'Výška do které je vegetace klasifikována jako znak (znak 410).',
   bin3: 'Výška do které je vegetace klasifikována jako chůze (znak 408).',

@@ -137,7 +137,8 @@ def _download_tile(tile_id: str, sub_url: str, updated: str, dest_dir: str, kind
     stem = tile_id.rsplit("/", 1)[-1].rsplit(".xml", 1)[0]
     name = stem.rsplit("_", 1)[-1]
     # Datum aktualizace v názvu: novější data z ČÚZK se stáhnou sama
-    cache_name = f"{stem}_{updated}.laz"
+    # (povrch s třídou budov má vlastní jméno — starší soubory v cache ji nemají)
+    cache_name = f"{stem}_{updated}{'_b' if kind == 'dsm' else ''}.laz"
     cached = tile_cache.get(cache_name)
     if cached:
         print(f"[downloader] Cache: {name}")

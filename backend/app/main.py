@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     lifespan=lifespan,
     title="OMapMaker API",
-    description="Backend pro generování orientačních map z LiDAR dat.",
+    description="Backend pro generování map pro orientační běh z LiDAR dat.",
     version="7.0.0",
 )
 # Explicitní seznam povolených origins (z env proměnné nebo výchozí seznam)

@@ -1,6 +1,6 @@
 # OMapMaker
 
-OMapMaker je webová aplikace, která z LiDARových dat automaticky vygeneruje orientační mapu — jako PNG obrázek i jako GPKG soubor pro import do OpenOrienteeringMapperu.
+OMapMaker je webová aplikace, která z LiDARových dat automaticky vygeneruje mapu pro orientační běh — jako PNG obrázek i jako GPKG soubor pro import do OpenOrienteeringMapperu.
 
 ## Rychlý návod
 
@@ -83,15 +83,16 @@ Po dokončení se v pravém panelu zobrazí náhled mapy. Kliknutím na náhled 
 
 K dispozici jsou tři tlačítka ke stažení:
 
-- **↓ Stáhnout mapu v PNG** — hotová mapa v tisknutelném rozlišení (1000 DPI), včetně world file (.pgw) pro georeferencování
+- **↓ Stáhnout PNG s world file** — ZIP s hotovou mapou v tisknutelném rozlišení (600 DPI), s world file (`.pgw`) a se souřadnicovým systémem (`.png.aux.xml`). Po rozbalení nechte soubory pohromadě, mapa se pak v QGIS a dalších GIS programech rovnou zobrazí na správném místě
 - **↓ Exportovat GPKG** — vektorová data se stejnými ISOM symboly, které vidíte na PNG, připravená k importu do OpenOrienteering Mapperu
 - **↓ Stáhnout CRT soubor** — přiřazovací tabulka symbolů pro OOM; potřebujete ji, abyste GPKG mohli v OOM správně naimportovat s odpovídajícími symboly
 
 ### Import do OpenOrienteering Mapperu
 
-1. V OOM: **File → Import** → vyberte stažený GPKG soubor
-2. Při importu vyberte stažený **.crt** soubor jako mapovací tabulku symbolů
-3. Vrstvy z GPKG se automaticky přiřadí ke správným ISOM symbolům podle CRT tabulky
+1. V OOM založte novou mapu (**Soubor → Nový**) se sadou symbolů, která odpovídá měřítku: **ISOM 2017-2** pro 1:10 000 a 1:15 000, **ISSprOM 2019** pro 1:4 000
+2. **Soubor → Import…** → vyberte stažený GPKG soubor a potvrďte souřadnicový systém
+3. V okně **Přiřadit nové symboly** klikněte na **Přiřazení symbolů → Otevřít CRT soubor…** a vyberte stažený **.crt** soubor pro stejný klíč (`_10_000` pro ISOM, `_4_000` pro ISSprOM)
+4. Potvrďte **OK** — vrstvy se přiřadí ke správným symbolům. První tři řádky (Bod, Linie, Plocha) zůstanou bez náhrady, to je v pořádku
 
 ---
 #### Ve skalách může výsledek vypadat nějak takto:

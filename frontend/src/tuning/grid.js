@@ -10,7 +10,7 @@ export function splitPackage(buffer) {
   return { head, body: new Uint8Array(buffer, 4 + n) };
 }
 
-const TYPES = { '|u1': Uint8Array, '<i4': Int32Array, '<f4': Float32Array };
+const TYPES = { '|u1': Uint8Array, '<u2': Uint16Array, '<i4': Int32Array, '<f4': Float32Array };
 
 export async function readBlob(body, blob) {
   const stream = new Blob([body.subarray(blob.at, blob.at + blob.size)]).stream()

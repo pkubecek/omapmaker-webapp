@@ -112,8 +112,8 @@ const EN = {
     'Basic contour interval in metres. Index contours are drawn every 5 intervals, form lines at half the interval. Default 5 m.',
   'Míra vyhlazení vrstevnic. Vyšší hodnota = hladší vrstevnice, ale méně detailní. Doporučeno 3–6.':
     'How much the contours are smoothed. Higher = smoother but less detailed. Recommended 3–6.',
-  'Minimální sklon terénu (ve stupních) aby byl prvek klasifikován jako skála. Nižší = více skal, ale budou více splývat.':
-    'Minimum terrain slope (degrees) for a feature to be classified as rock. Lower = more rocks, but they merge more.',
+  'Od jakého sklonu terénu (ve stupních) se kreslí skála: sráz jako čára, samostatný blok nebo věž jako půdorys. Nižší = více skal.':
+    'Terrain slope (degrees) from which rock is drawn: a cliff as a line, a separate block or pillar in plan shape. Lower = more rocks.',
   'Výška do které je vegetace považována za otevřený prostor (znaky 401 a 403).':
     'Height up to which vegetation is treated as open land (symbols 401 and 403).',
   'Výška do které je vegetace klasifikována jako znak (znak 410).':
@@ -214,7 +214,9 @@ const EN = {
   'Job byl zrušen': 'The job was cancelled',
   'Výsledná mapa se zobrazí zde': 'The resulting map will appear here',
   'Otevřít mapu a vrstvy': 'Open map and layers',
-  'Stáhnout mapu v PNG': 'Download map as PNG',
+  'Stáhnout PNG s world file': 'Download PNG with world file',
+  'ZIP s mapou, world file a souřadnicovým systémem. Po rozbalení ji QGIS i další GIS rovnou umístí na správné místo.':
+    'ZIP with the map, a world file and the coordinate system. Once unzipped, QGIS and other GIS software place it correctly right away.',
   'Exportovat GPKG pro OpenOrienteeringMapper': 'Export GPKG for OpenOrienteering Mapper',
   'Stáhnout CRT pro ISOM 2017-2': 'Download CRT for ISOM 2017-2',
   'Stáhnout CRT pro ISSprOM 2019-2': 'Download CRT for ISSprOM 2019-2',
@@ -236,7 +238,6 @@ const EN = {
     'The vector preview is simplified — the full symbol set is in the PNG.',
   'Renderuji výběr…': 'Rendering selection…',
   'Vyrenderovat PNG s vybranými vrstvami': 'Render PNG with the selected layers',
-  'Stáhnout PNG': 'Download PNG',
   'Není zapnutá žádná vrstva': 'No layer is switched on',
   'Exportují se jen zapnuté vrstvy': 'Only the switched-on layers are exported',
   'Připravuji GPKG…': 'Preparing GPKG…',
@@ -246,9 +247,12 @@ const EN = {
   'Interval a vyhlazení vrstevnic, výšky vegetace, sklon skal i velikost kupek a prohlubní teď můžete měnit posuvníky přímo v okně hotové mapy a výsledek hned vidíte. Klikněte v něm na „Doladit mapu“. Až budete spokojení, tlačítkem „Přepočítat PNG a GPKG“ se nastavení přenese i do souborů ke stažení.':
     'Contour interval and smoothing, vegetation heights, rock slope and the size of knolls and depressions can now be changed with sliders right in the finished map window, and you see the result at once. Click “Fine-tune the map” there. When you are happy with it, “Recompute PNG and GPKG” carries the settings over to the downloads.',
   'Tablety a telefony': 'Tablets and phones',
-  'Velikosti znaků podle mapového klíče': 'Symbol sizes match the mapping standard',
-  'Rozměry znaků jsou opravené v PNG, v GPKG i v tabulkách CRT. Měřítka 1:10 000 a 1:15 000 odpovídají klíči ISOM 2017-2, měřítko 1:4 000 klíči ISSprOM 2019-2.':
-    'Symbol dimensions are corrected in the PNG, the GPKG and the CRT tables. Scales 1:10,000 and 1:15,000 follow ISOM 2017-2, scale 1:4,000 follows ISSprOM 2019-2.',
+  'Skály podle skutečného tvaru': 'Rocks in their real shape',
+  'Skalní věže a bloky se kreslí jako půdorys (206) a mezi nimi zůstávají volné průchody. Holé stěny, třeba v lomu, jsou čáry po horní hraně s čárkami po svahu (201, nízké 202).':
+    'Rock pillars and blocks are drawn in plan shape (206) with open passages between them. Bare faces, such as quarry walls, are lines along the top edge with downhill ticks (201, low ones 202).',
+  'Georeferencované PNG': 'Georeferenced PNG',
+  'Mapa v PNG se teď stahuje v ZIPu i s world file a souřadnicovým systémem. Po rozbalení se v QGIS a dalších GIS programech rovnou zobrazí na správném místě.':
+    'The PNG map now downloads as a ZIP with a world file and the coordinate system. Once unzipped, it appears in the right place in QGIS and other GIS software.',
   'Průběh a chyby i v angličtině': 'Progress and errors in English too',
   'V anglické verzi se teď anglicky zobrazuje i průběh stahování a generování, log a chybové hlášky.':
     'The English version now also shows download and generation progress, the log and error messages in English.',
@@ -320,8 +324,8 @@ const EN = {
   'Zakliknutím checkboxu je možné vykreslit také data ze ZABAGED®, zatím pouze bez možnosti výběru jednotlivých vrstev.':
     'Tick the checkbox to also draw data from ZABAGED® (Czech vector database), for now without choosing individual layers.',
   'Stáhněte výsledky': 'Download the results',
-  'Po dokončení si stáhněte PNG mapu (600 DPI) nebo GPKG soubor, který je možné importovat do OpenOrienteering Mapperu pomocí CRT souboru, který stáhnete také v panelu Výstup':
-    'When finished, download the PNG map (600 DPI) or the GPKG file, which you can import into OpenOrienteering Mapper using the CRT file, also available in the Output panel.',
+  'Po dokončení si stáhněte PNG mapu (600 DPI) nebo GPKG soubor, který je možné importovat do OpenOrienteering Mapperu pomocí CRT souboru, který stáhnete také v panelu Výstup. PNG se stáhne v ZIPu i s world file, takže je po rozbalení rovnou georeferencované.':
+    'When finished, download the PNG map (600 DPI) or the GPKG file, which you can import into OpenOrienteering Mapper using the CRT file, also available in the Output panel. The PNG comes in a ZIP together with a world file, so it is georeferenced as soon as you unzip it.',
   'Tip:': 'Tip:',
   'Pro oblast 3×3 km počítejte s 8 minutami zpracování. Větší oblasti se automaticky rozdělí na dlaždice.':
     'Expect about 8 minutes of processing for a 3×3 km area. Larger areas are split into tiles automatically.',

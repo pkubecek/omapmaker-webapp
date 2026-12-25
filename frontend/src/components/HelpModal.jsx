@@ -30,7 +30,7 @@ const STEPS = [
   {
     icon: '🗺',
     title: 'Stáhněte výsledky',
-    desc: 'Po dokončení si stáhněte PNG mapu (600 DPI) nebo GPKG soubor, který je možné importovat do OpenOrienteering Mapperu pomocí CRT souboru, který stáhnete také v panelu Výstup',
+    desc: 'Po dokončení si stáhněte PNG mapu (600 DPI) nebo GPKG soubor, který je možné importovat do OpenOrienteering Mapperu pomocí CRT souboru, který stáhnete také v panelu Výstup. PNG se stáhne v ZIPu i s world file, takže je po rozbalení rovnou georeferencované.',
   },
     ];
         
